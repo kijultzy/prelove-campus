@@ -31,7 +31,7 @@ function createSellersRouter(db, { requireAuth, optionalAuth }) {
     if (!u) return res.status(404).json({ error: 'Toko penjual tidak ditemukan.' });
 
     const sellerInfo = formatSellerSummary(db, u, Boolean(req.user));
-    const prodRows = db.prepare('SELECT * FROM products WHERE seller_id = ? ORDER BY created_at DESC').all(u.id);
+    const prodRows = db.prepare('SELECT * FROM products WHERE seller_id = ? AND is_deleted = 0 ORDER BY created_at DESC').all(u.id);
     const items = hydrateProducts(db, prodRows, Boolean(req.user));
     const { reviews, distribution } = getReviewsAndDistribution(db, u.id);
 
@@ -40,7 +40,7 @@ function createSellersRouter(db, { requireAuth, optionalAuth }) {
 
   router.get('/seller/dashboard', requireAuth, (req, res) => {
     const sellerInfo = formatSellerSummary(db, req.user, true);
-    const prodRows = db.prepare('SELECT * FROM products WHERE seller_id = ? ORDER BY created_at DESC').all(req.user.id);
+    const prodRows = db.prepare('SELECT * FROM products WHERE seller_id = ? AND is_deleted = 0 ORDER BY created_at DESC').all(req.user.id);
     const listings = hydrateProducts(db, prodRows, true);
 
     const pendingRows = db.prepare(`
@@ -55,11 +55,15 @@ function createSellersRouter(db, { requireAuth, optionalAuth }) {
 
     const pendingCod = pendingRows.map((o) => {
       const photos = getProductPhotos(db, o.product_id);
+      const unitPrice = o.agreed_price ?? o.product_price;
+      const discountAmount = o.discount_amount || 0;
       return {
         id: o.id,
         product: o.product_id,
         productTitle: o.product_title,
-        productPrice: o.product_price,
+        productPrice: unitPrice,
+        discountAmount,
+        finalPrice: Math.max(0, unitPrice - discountAmount),
         productCat: o.product_cat,
         productPhoto: photos[0] || null,
         buyer: o.buyer_name,
@@ -67,8 +71,9 @@ function createSellersRouter(db, { requireAuth, optionalAuth }) {
         mp: o.mp,
         time: o.scheduled_time,
         note: o.note || '',
+        sellerNote: o.seller_note || '',
+        rescheduleStatus: o.reschedule_status || null,
         status: o.status,
-        discountAmount: o.discount_amount || 0,
       };
     });
 
@@ -95,9 +100,24 @@ function createSellersRouter(db, { requireAuth, optionalAuth }) {
   });
 
   router.get('/seller/listings', requireAuth, (req, res) => {
-    const prodRows = db.prepare('SELECT * FROM products WHERE seller_id = ? ORDER BY created_at DESC').all(req.user.id);
+    const prodRows = db.prepare('SELECT * FROM products WHERE seller_id = ? AND is_deleted = 0 ORDER BY created_at DESC').all(req.user.id);
     const listings = hydrateProducts(db, prodRows, true);
     res.json({ listings });
+  });
+
+  router.get('/seller/payments', requireAuth, (req, res) => {
+    const rows = db.prepare(`
+      SELECT lp.id, lp.product_id AS productId, p.title AS productTitle,
+             lp.amount, lp.rate, lp.method, lp.payment_ref AS paymentRef, lp.note, lp.status, lp.created_at AS createdAt
+      FROM listing_payments lp
+      LEFT JOIN products p ON p.id = lp.product_id
+      WHERE lp.seller_id = ?
+      ORDER BY lp.created_at DESC
+    `).all(req.user.id).map((r) => ({
+      ...r,
+      dateLabel: new Date(r.createdAt).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }),
+    }));
+    res.json({ payments: rows });
   });
 
   return router;

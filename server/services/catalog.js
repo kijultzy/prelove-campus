@@ -9,7 +9,7 @@ function getSellerStats(db, sellerId) {
   `).get(sellerId);
 
   const activeRow = db.prepare(`
-    SELECT COUNT(*) AS cnt FROM products WHERE seller_id = ? AND status = 'Tersedia'
+    SELECT COUNT(*) AS cnt FROM products WHERE seller_id = ? AND status = 'Tersedia' AND is_deleted = 0
   `).get(sellerId);
 
   const rating = rev.cnt > 0 ? Math.round(rev.avg_rating * 10) / 10 : 0;

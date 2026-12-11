@@ -55,8 +55,12 @@ function seedIfEmpty(db) {
     INSERT INTO product_photos (product_id, url, sort_order) VALUES (?, ?, ?)
   `);
   const insertOrder = db.prepare(`
-    INSERT INTO orders (id, product_id, buyer_id, seller_id, mp, scheduled_time, note, status, reviewed, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO orders (id, product_id, buyer_id, seller_id, mp, scheduled_time, note, status, agreed_price, handover_code, reviewed, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const insertPayment = db.prepare(`
+    INSERT INTO listing_payments (id, product_id, seller_id, amount, rate, method, payment_ref, note, status, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Lunas', ?)
   `);
   const insertReview = db.prepare(`
     INSERT INTO reviews (id, order_id, product_id, seller_id, buyer_id, reviewer_name, rating, text, created_at)
@@ -82,13 +86,18 @@ function seedIfEmpty(db) {
       insertPhoto.run(p[0], `img/${p[0]}.jpg`, 0);
     }
 
-    // Unified orders (Buyer <-> Seller)
-    insertOrder.run('o1', 'p4', 'u_raditya', 's4', 'Perpustakaan Pusat', 'Sen, 3 Nov · 14.00', '', 'Selesai', 0, hoursAgo(24 * 10), hoursAgo(24 * 9));
-    insertOrder.run('o2', 'p7', 'u_raditya', 's4', 'Gedung Kuliah Umum (GKU)', 'Kam, 13 Nov · 11.00', 'Saya pakai jaket hijau.', 'Dijadwalkan', 0, hoursAgo(12), hoursAgo(6));
-    insertOrder.run('c1', 'p1', 'u_raditya', 's1', 'Kantin Asrama Putra', 'Rab, 12 Nov · 13.00', 'Saya bawa uang pas ya kak.', 'Menunggu konfirmasi', 0, hoursAgo(5), hoursAgo(5));
-    insertOrder.run('c2', 'p6', 'u_davin', 's1', 'Gedung Kuliah Umum (GKU)', 'Kam, 13 Nov · 10.30', 'Boleh dites dulu?', 'Menunggu konfirmasi', 0, hoursAgo(4), hoursAgo(4));
-    insertOrder.run('c3', 'p12', 'u_rani', 's1', 'Kantin Asrama Putra', 'Sen, 10 Nov · 16.00', '', 'Selesai', 1, hoursAgo(24 * 6), hoursAgo(24 * 5));
-    insertOrder.run('c4', 'p1', 'u_tegar', 's1', 'Gerbang Utama Kampus', 'Sel, 11 Nov · 09.00', 'Kalau bisa pagi kak.', 'Dijadwalkan', 0, hoursAgo(24 * 2), hoursAgo(24));
+    // Unified orders (Buyer <-> Seller) with price snapshot & handover PIN for Dijadwalkan
+    insertOrder.run('o1', 'p4', 'u_raditya', 's4', 'Perpustakaan Pusat', 'Sen, 3 Nov · 14.00', '', 'Selesai', 60000, null, 0, hoursAgo(24 * 10), hoursAgo(24 * 9));
+    insertOrder.run('o2', 'p7', 'u_raditya', 's4', 'Gedung Kuliah Umum (GKU)', 'Kam, 13 Nov · 11.00', 'Saya pakai jaket hijau.', 'Dijadwalkan', 110000, '4821', 0, hoursAgo(12), hoursAgo(6));
+    insertOrder.run('c1', 'p1', 'u_raditya', 's1', 'Kantin Asrama Putra', 'Rab, 12 Nov · 13.00', 'Saya bawa uang pas ya kak.', 'Menunggu konfirmasi', 85000, null, 0, hoursAgo(5), hoursAgo(5));
+    insertOrder.run('c2', 'p6', 'u_davin', 's1', 'Gedung Kuliah Umum (GKU)', 'Kam, 13 Nov · 10.30', 'Boleh dites dulu?', 'Menunggu konfirmasi', 250000, null, 0, hoursAgo(4), hoursAgo(4));
+    insertOrder.run('c3', 'p12', 'u_rani', 's1', 'Kantin Asrama Putra', 'Sen, 10 Nov · 16.00', '', 'Selesai', 75000, null, 1, hoursAgo(24 * 6), hoursAgo(24 * 5));
+    insertOrder.run('c4', 'p1', 'u_tegar', 's1', 'Gerbang Utama Kampus', 'Sel, 11 Nov · 09.00', 'Maaf kak, saya ada jadwal bentrok.', 'Dibatalkan', 85000, null, 0, hoursAgo(24 * 2), hoursAgo(24));
+
+    // Seed listing fee payments for s1
+    insertPayment.run('pay_seed_p1', 'p1', 's1', 4250, 0.05, 'QRIS', 'QRIS-104101', 'Biaya tayang listing baru', hoursAgo(2));
+    insertPayment.run('pay_seed_p6', 'p6', 's1', 15000, 0.06, 'GoPay', 'GOPAY-204512', 'Biaya tayang listing baru', hoursAgo(52));
+    insertPayment.run('pay_seed_p12', 'p12', 's1', 3750, 0.05, 'DANA', 'DANA-309811', 'Biaya tayang listing baru', hoursAgo(144));
 
     // Seed reviews linked to sellers
     const seedReviews = [

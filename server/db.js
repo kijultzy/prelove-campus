@@ -83,6 +83,7 @@ function initDb(customPath, customUploadsDir) {
       mp TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'Tersedia',
       is_ad INTEGER NOT NULL DEFAULT 0,
+      is_deleted INTEGER NOT NULL DEFAULT 0,
       icon TEXT,
       views INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
@@ -103,6 +104,8 @@ function initDb(customPath, customUploadsDir) {
       amount INTEGER NOT NULL,
       rate REAL NOT NULL,
       method TEXT NOT NULL,
+      payment_ref TEXT,
+      note TEXT,
       status TEXT NOT NULL DEFAULT 'Lunas',
       created_at TEXT NOT NULL
     );
@@ -116,6 +119,11 @@ function initDb(customPath, customUploadsDir) {
       scheduled_time TEXT NOT NULL,
       note TEXT,
       status TEXT NOT NULL DEFAULT 'Menunggu konfirmasi',
+      agreed_price INTEGER,
+      seller_note TEXT,
+      reschedule_status TEXT,
+      cancel_reason TEXT,
+      handover_code TEXT,
       voucher_code TEXT,
       discount_amount INTEGER NOT NULL DEFAULT 0,
       reviewed INTEGER NOT NULL DEFAULT 0,
@@ -195,10 +203,30 @@ function initDb(customPath, customUploadsDir) {
   `);
 
   // Idempotent migration for existing SQLite databases
-  const otpCols = db.prepare('PRAGMA table_info(otp_codes)').all();
-  if (!otpCols.some((c) => c.name === 'attempts')) {
-    db.exec('ALTER TABLE otp_codes ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;');
-  }
+  const ensureCol = (table, col, def) => {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all();
+    if (!cols.some((c) => c.name === col)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def};`);
+    }
+  };
+  ensureCol('otp_codes', 'attempts', 'INTEGER NOT NULL DEFAULT 0');
+  ensureCol('products', 'is_deleted', 'INTEGER NOT NULL DEFAULT 0');
+  ensureCol('listing_payments', 'payment_ref', 'TEXT');
+  ensureCol('listing_payments', 'note', 'TEXT');
+  ensureCol('orders', 'agreed_price', 'INTEGER');
+  ensureCol('orders', 'seller_note', 'TEXT');
+  ensureCol('orders', 'reschedule_status', 'TEXT');
+  ensureCol('orders', 'cancel_reason', 'TEXT');
+  ensureCol('orders', 'handover_code', 'TEXT');
+
+  db.exec(`
+    UPDATE orders
+    SET agreed_price = (SELECT price FROM products WHERE products.id = orders.product_id)
+    WHERE agreed_price IS NULL;
+    UPDATE orders
+    SET handover_code = '4821'
+    WHERE status = 'Dijadwalkan' AND handover_code IS NULL;
+  `);
 
   return db;
 }

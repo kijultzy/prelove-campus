@@ -8,7 +8,7 @@ function createWishlistRouter(db, { requireAuth }) {
     const rows = db.prepare(`
       SELECT p.* FROM wishlists w
       JOIN products p ON p.id = w.product_id
-      WHERE w.user_id = ?
+      WHERE w.user_id = ? AND p.is_deleted = 0
       ORDER BY w.created_at DESC
     `).all(req.user.id);
     const items = hydrateProducts(db, rows, true);
@@ -16,7 +16,7 @@ function createWishlistRouter(db, { requireAuth }) {
   });
 
   router.post('/:productId', requireAuth, (req, res) => {
-    const product = db.prepare('SELECT id FROM products WHERE id = ?').get(req.params.productId);
+    const product = db.prepare('SELECT id FROM products WHERE id = ? AND is_deleted = 0').get(req.params.productId);
     if (!product) return res.status(404).json({ error: 'Barang tidak ditemukan.' });
 
     db.prepare(`

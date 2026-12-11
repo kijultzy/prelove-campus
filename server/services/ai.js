@@ -13,7 +13,7 @@ function estimateFairPrice(db, { cat, cond, newPrice, months }) {
   // Query real comparable listings in DB for this category
   const comparables = db.prepare(`
     SELECT price, new_price, cond FROM products
-    WHERE cat = ? AND new_price IS NOT NULL AND new_price > 0
+    WHERE cat = ? AND new_price IS NOT NULL AND new_price > 0 AND is_deleted = 0
   `).all(cat);
 
   const sameCond = comparables.filter((r) => r.cond === cond);
@@ -52,7 +52,7 @@ function getSellerInsights(db, sellerId, sellerRating) {
     SELECT p.id, p.title, p.views, p.price, p.ai_min, p.ai_max,
       (SELECT COUNT(*) FROM orders o WHERE o.product_id = p.id AND o.status IN ('Menunggu konfirmasi', 'Dijadwalkan')) AS active_cod
     FROM products p
-    WHERE p.seller_id = ? AND p.status = 'Tersedia'
+    WHERE p.seller_id = ? AND p.status = 'Tersedia' AND p.is_deleted = 0
     ORDER BY p.views DESC
   `).all(sellerId);
 

@@ -5,6 +5,7 @@ const { estimateFairPrice, listingFee } = require('../services/ai');
 const { hydrateProducts } = require('../services/catalog');
 const { notify } = require('../services/notifications');
 const {
+  VALID_PAYMENT_METHODS,
   VALID_REPORT_REASONS,
   cleanWa,
   validateProductInput,
@@ -28,6 +29,32 @@ const CAT_NAMES = {
   hobi: 'hobi & lainnya',
 };
 
+function generatePaymentRef(method) {
+  const prefixMap = {
+    QRIS: 'QRIS',
+    GoPay: 'GOPAY',
+    OVO: 'OVO',
+    DANA: 'DANA',
+    'Transfer Virtual Account': 'VA-8808',
+  };
+  const prefix = prefixMap[method] || 'PAY';
+  return `${prefix}-${crypto.randomInt(100000, 1000000)}`;
+}
+
+function rejectPendingOrdersForProduct(db, productId, title, nowIso) {
+  const pending = db.prepare(`
+    SELECT id, buyer_id, voucher_code FROM orders
+    WHERE product_id = ? AND status = 'Menunggu konfirmasi'
+  `).all(productId);
+  for (const o of pending) {
+    db.prepare(`UPDATE orders SET status = 'Ditolak', updated_at = ? WHERE id = ?`).run(nowIso, o.id);
+    if (o.voucher_code) {
+      db.prepare(`UPDATE vouchers SET status = 'Aktif' WHERE code = ?`).run(o.voucher_code);
+    }
+    notify(db, o.buyer_id, 'x-circle', `Pengajuan COD untuk “${title}” dibatalkan karena penjual memperbarui status stok/listing.`, '#/pesanan');
+  }
+}
+
 function createProductsRouter(db, { requireAuth, optionalAuth, uploadProductPhotos, uploadsDir }) {
   const router = express.Router();
 
@@ -45,7 +72,7 @@ function createProductsRouter(db, { requireAuth, optionalAuth, uploadProductPhot
     const showAll = req.query.all === '1';
     const sort = String(req.query.sort || 'rel');
 
-    const rows = db.prepare('SELECT * FROM products ORDER BY created_at DESC').all();
+    const rows = db.prepare('SELECT * FROM products WHERE is_deleted = 0 ORDER BY created_at DESC').all();
     let list = hydrateProducts(db, rows, Boolean(req.user));
 
     list = list.filter((p) => {
@@ -74,7 +101,7 @@ function createProductsRouter(db, { requireAuth, optionalAuth, uploadProductPhot
   });
 
   router.get('/:id', optionalAuth, (req, res) => {
-    const row = db.prepare('SELECT * FROM products WHERE id = ?').get(req.params.id);
+    const row = db.prepare('SELECT * FROM products WHERE id = ? AND is_deleted = 0').get(req.params.id);
     if (!row) {
       return res.status(404).json({ error: 'Barang tidak ditemukan.' });
     }
@@ -95,7 +122,7 @@ function createProductsRouter(db, { requireAuth, optionalAuth, uploadProductPhot
 
     const simRows = db.prepare(`
       SELECT * FROM products
-      WHERE cat = ? AND id != ? AND status != 'Terjual'
+      WHERE cat = ? AND id != ? AND status != 'Terjual' AND is_deleted = 0
       ORDER BY views DESC LIMIT 4
     `).all(row.cat, row.id);
     const similar = hydrateProducts(db, simRows, Boolean(req.user));
@@ -125,6 +152,7 @@ function createProductsRouter(db, { requireAuth, optionalAuth, uploadProductPhot
       const { rate, fee } = listingFee(v.price);
       const productId = 'p_' + crypto.randomUUID().slice(0, 8);
       const paymentId = 'pay_' + crypto.randomUUID().slice(0, 8);
+      const paymentRef = generatePaymentRef(v.paymentMethod);
       const nowIso = new Date().toISOString();
       const usage = v.months ? `${v.months} bulan` : '-';
       const icon = CAT_ICONS[v.cat] || 'package';
@@ -132,8 +160,8 @@ function createProductsRouter(db, { requireAuth, optionalAuth, uploadProductPhot
       db.exec('BEGIN');
       try {
         db.prepare(`
-          INSERT INTO products (id, seller_id, title, cat, price, new_price, ai_min, ai_max, cond, defects, size, usage, months, reason, mp, status, is_ad, icon, views, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Tersedia', 0, ?, 0, ?, ?)
+          INSERT INTO products (id, seller_id, title, cat, price, new_price, ai_min, ai_max, cond, defects, size, usage, months, reason, mp, status, is_ad, is_deleted, icon, views, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Tersedia', 0, 0, ?, 0, ?, ?)
         `).run(
           productId, req.user.id, v.title, v.cat, v.price, v.newPrice, est.min, est.max,
           v.cond, v.defects, v.size, usage, v.months, v.reason, v.mp, icon, nowIso, nowIso
@@ -145,15 +173,15 @@ function createProductsRouter(db, { requireAuth, optionalAuth, uploadProductPhot
         });
 
         db.prepare(`
-          INSERT INTO listing_payments (id, product_id, seller_id, amount, rate, method, status, created_at)
-          VALUES (?, ?, ?, ?, ?, ?, 'Lunas', ?)
-        `).run(paymentId, productId, req.user.id, fee, rate, v.paymentMethod, nowIso);
+          INSERT INTO listing_payments (id, product_id, seller_id, amount, rate, method, payment_ref, note, status, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, 'Biaya tayang listing baru', 'Lunas', ?)
+        `).run(paymentId, productId, req.user.id, fee, rate, v.paymentMethod, paymentRef, nowIso);
 
         if (cleanedWa) {
           db.prepare('UPDATE users SET wa = ? WHERE id = ?').run(cleanedWa, req.user.id);
         }
 
-        notify(db, req.user.id, 'package-check', `Listing “${v.title}” berhasil ditayangkan.`, `#/produk/${productId}`);
+        notify(db, req.user.id, 'package-check', `Listing “${v.title}” berhasil ditayangkan (${paymentRef}).`, `#/produk/${productId}`);
         db.exec('COMMIT');
       } catch (err) {
         db.exec('ROLLBACK');
@@ -164,7 +192,7 @@ function createProductsRouter(db, { requireAuth, optionalAuth, uploadProductPhot
       const [product] = hydrateProducts(db, [row], true);
       res.status(201).json({
         product,
-        payment: { id: paymentId, amount: fee, rate, method: v.paymentMethod, status: 'Lunas' },
+        payment: { id: paymentId, paymentRef, amount: fee, rate, method: v.paymentMethod, status: 'Lunas' },
       });
     } catch (err) {
       cleanupReqFiles(req);
@@ -174,7 +202,7 @@ function createProductsRouter(db, { requireAuth, optionalAuth, uploadProductPhot
 
   router.put('/:id', requireAuth, uploadProductPhotos.array('photos', 4), verifyUploadedImages, (req, res, next) => {
     try {
-      const existing = db.prepare('SELECT * FROM products WHERE id = ?').get(req.params.id);
+      const existing = db.prepare('SELECT * FROM products WHERE id = ? AND is_deleted = 0').get(req.params.id);
       if (!existing) {
         cleanupReqFiles(req);
         return res.status(404).json({ error: 'Barang tidak ditemukan.' });
@@ -182,6 +210,10 @@ function createProductsRouter(db, { requireAuth, optionalAuth, uploadProductPhot
       if (existing.seller_id !== req.user.id) {
         cleanupReqFiles(req);
         return res.status(403).json({ error: 'Anda tidak memiliki akses untuk mengubah listing ini.' });
+      }
+      if (existing.status === 'Terjual') {
+        cleanupReqFiles(req);
+        return res.status(409).json({ error: 'Barang yang sudah terjual tidak dapat diedit.' });
       }
 
       const b = req.body || {};
@@ -197,6 +229,50 @@ function createProductsRouter(db, { requireAuth, optionalAuth, uploadProductPhot
       const months = v.months ?? (existing.months ?? 6);
       const size = v.size ?? (existing.size || '-');
       const reason = v.reason ?? (existing.reason || '-');
+
+      // Lock price while an active Dijadwalkan COD exists
+      const activeScheduled = db.prepare(`
+        SELECT COUNT(*) AS cnt FROM orders WHERE product_id = ? AND status = 'Dijadwalkan'
+      `).get(existing.id);
+      if (activeScheduled.cnt > 0 && price !== existing.price) {
+        cleanupReqFiles(req);
+        return res.status(409).json({ error: 'Harga barang tidak dapat diubah saat sedang ada jadwal COD aktif.' });
+      }
+
+      // Check listing fee top-up if price increased
+      let topUpInfo = null;
+      if (price > existing.price) {
+        const paidRow = db.prepare(`
+          SELECT COALESCE(SUM(amount), 0) AS paid, COUNT(*) AS cnt
+          FROM listing_payments WHERE product_id = ? AND status = 'Lunas'
+        `).get(existing.id);
+        const coveredFee = paidRow.cnt > 0 ? paidRow.paid : listingFee(existing.price).fee;
+        const { rate: newRate, fee: requiredFee } = listingFee(price);
+        const topUpFee = Math.max(0, requiredFee - coveredFee);
+        if (topUpFee > 0) {
+          const method = b.paymentMethod !== undefined ? String(b.paymentMethod).trim() : '';
+          if (!method) {
+            cleanupReqFiles(req);
+            return res.status(402).json({
+              error: `Kenaikan harga memerlukan pembayaran selisih biaya listing sebesar Rp${topUpFee.toLocaleString('id-ID')}.`,
+              topUpRequired: true,
+              topUpFee,
+              newRate,
+            });
+          }
+          if (!VALID_PAYMENT_METHODS.has(method)) {
+            cleanupReqFiles(req);
+            return res.status(400).json({ error: 'Metode pembayaran biaya listing tidak valid.' });
+          }
+          topUpInfo = {
+            id: 'pay_' + crypto.randomUUID().slice(0, 8),
+            paymentRef: generatePaymentRef(method),
+            amount: topUpFee,
+            rate: newRate,
+            method,
+          };
+        }
+      }
 
       const currentPhotos = db
         .prepare('SELECT url FROM product_photos WHERE product_id = ? ORDER BY sort_order ASC, id ASC')
@@ -263,6 +339,13 @@ function createProductsRouter(db, { requireAuth, optionalAuth, uploadProductPhot
         const insPhoto = db.prepare('INSERT INTO product_photos (product_id, url, sort_order) VALUES (?, ?, ?)');
         finalPhotos.forEach((url, idx) => insPhoto.run(existing.id, url, idx));
 
+        if (topUpInfo) {
+          db.prepare(`
+            INSERT INTO listing_payments (id, product_id, seller_id, amount, rate, method, payment_ref, note, status, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'Selisih kenaikan harga listing', 'Lunas', ?)
+          `).run(topUpInfo.id, existing.id, req.user.id, topUpInfo.amount, topUpInfo.rate, topUpInfo.method, topUpInfo.paymentRef, nowIso);
+        }
+
         db.exec('COMMIT');
       } catch (err) {
         db.exec('ROLLBACK');
@@ -276,7 +359,7 @@ function createProductsRouter(db, { requireAuth, optionalAuth, uploadProductPhot
 
       const row = db.prepare('SELECT * FROM products WHERE id = ?').get(existing.id);
       const [product] = hydrateProducts(db, [row], true);
-      res.json({ product });
+      res.json({ product, ...(topUpInfo ? { topUpPayment: { ...topUpInfo, status: 'Lunas' } } : {}) });
     } catch (err) {
       cleanupReqFiles(req);
       next(err);
@@ -284,35 +367,87 @@ function createProductsRouter(db, { requireAuth, optionalAuth, uploadProductPhot
   });
 
   router.patch('/:id/status', requireAuth, (req, res) => {
-    const existing = db.prepare('SELECT * FROM products WHERE id = ?').get(req.params.id);
+    const existing = db.prepare('SELECT * FROM products WHERE id = ? AND is_deleted = 0').get(req.params.id);
     if (!existing) return res.status(404).json({ error: 'Barang tidak ditemukan.' });
     if (existing.seller_id !== req.user.id) {
       return res.status(403).json({ error: 'Anda tidak berhak mengubah status barang ini.' });
     }
+
     const status = String(req.body?.status || '');
     if (!['Tersedia', 'Dipesan', 'Terjual'].includes(status)) {
       return res.status(400).json({ error: 'Status stok tidak valid.' });
     }
-    db.prepare('UPDATE products SET status = ?, updated_at = ? WHERE id = ?').run(status, new Date().toISOString(), existing.id);
+
+    const completedOrder = db.prepare(`
+      SELECT COUNT(*) AS cnt FROM orders WHERE product_id = ? AND status = 'Selesai'
+    `).get(existing.id);
+    if (completedOrder.cnt > 0) {
+      return res.status(409).json({ error: 'Barang sudah terjual melalui transaksi COD dan statusnya tidak dapat diubah kembali.' });
+    }
+
+    const activeOrder = db.prepare(`
+      SELECT COUNT(*) AS cnt FROM orders WHERE product_id = ? AND status = 'Dijadwalkan'
+    `).get(existing.id);
+    if (activeOrder.cnt > 0) {
+      return res.status(409).json({ error: 'Status stok dikunci karena sedang ada jadwal COD aktif. Kelola dari menu Permintaan COD.' });
+    }
+
+    const nowIso = new Date().toISOString();
+    db.exec('BEGIN');
+    try {
+      db.prepare('UPDATE products SET status = ?, updated_at = ? WHERE id = ?').run(status, nowIso, existing.id);
+      if (status !== 'Tersedia') {
+        rejectPendingOrdersForProduct(db, existing.id, existing.title, nowIso);
+      }
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+
     res.json({ id: existing.id, status });
   });
 
   router.delete('/:id', requireAuth, (req, res) => {
-    const existing = db.prepare('SELECT * FROM products WHERE id = ?').get(req.params.id);
+    const existing = db.prepare('SELECT * FROM products WHERE id = ? AND is_deleted = 0').get(req.params.id);
     if (!existing) return res.status(404).json({ error: 'Barang tidak ditemukan.' });
     if (existing.seller_id !== req.user.id) {
       return res.status(403).json({ error: 'Anda tidak berhak menghapus barang ini.' });
     }
+
+    const activeOrder = db.prepare(`
+      SELECT COUNT(*) AS cnt FROM orders WHERE product_id = ? AND status = 'Dijadwalkan'
+    `).get(existing.id);
+    if (activeOrder.cnt > 0) {
+      return res.status(409).json({ error: 'Barang sedang memiliki jadwal COD aktif. Selesaikan atau batalkan jadwal COD terlebih dahulu.' });
+    }
+
+    const orderCount = db.prepare('SELECT COUNT(*) AS cnt FROM orders WHERE product_id = ?').get(existing.id).cnt;
+    const nowIso = new Date().toISOString();
+
+    if (orderCount > 0) {
+      db.exec('BEGIN');
+      try {
+        rejectPendingOrdersForProduct(db, existing.id, existing.title, nowIso);
+        db.prepare('UPDATE products SET is_deleted = 1, updated_at = ? WHERE id = ?').run(nowIso, existing.id);
+        db.exec('COMMIT');
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
+      return res.json({ deleted: true, softDeleted: true, id: existing.id });
+    }
+
     const photos = db.prepare('SELECT url FROM product_photos WHERE product_id = ?').all(existing.id).map((r) => r.url);
     db.prepare('DELETE FROM products WHERE id = ?').run(existing.id);
     for (const url of photos) {
       safeUnlinkUpload(uploadsDir, url);
     }
-    res.json({ deleted: true, id: existing.id });
+    res.json({ deleted: true, softDeleted: false, id: existing.id });
   });
 
   router.post('/:id/report', requireAuth, (req, res) => {
-    const existing = db.prepare('SELECT * FROM products WHERE id = ?').get(req.params.id);
+    const existing = db.prepare('SELECT * FROM products WHERE id = ? AND is_deleted = 0').get(req.params.id);
     if (!existing) return res.status(404).json({ error: 'Barang tidak ditemukan.' });
 
     const reason = String(req.body?.reason || '').trim();

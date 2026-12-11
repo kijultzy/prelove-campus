@@ -16,7 +16,9 @@ const state = {
     sellCond: '',
     aiResult: null,
     editingId: null,
+    editingOrigPrice: 0,
     pendingListing: null,
+    pendingEditFd: null,
     reviewStars: 5,
     ticketProofName: '',
   },
@@ -754,17 +756,26 @@ async function renderOrders() {
     <div class="card" style="padding:6px 20px">
       ${orders.length ? orders.map((o) => {
         viewCache.orders[o.id] = o;
+        const cashDue = o.finalPrice ?? Math.max(0, o.productPrice - (o.discountAmount || 0));
         return `
         <div class="cod-card">
           <a href="#/produk/${esc(o.product)}" class="mini-thumb" style="background:${catOf(o.productCat).color};width:64px;height:64px">${o.productPhoto ? `<img src="${esc(o.productPhoto)}" alt="">` : icon(catOf(o.productCat).icon)}</a>
           <div style="flex:1;min-width:0">
             <div class="row between wrap"><strong>${esc(o.productTitle)}</strong>${statusBadge(o.status)}</div>
-            <div class="small muted mt-1">${rp(o.productPrice)}${o.discountAmount ? ` · <span style="color:var(--primary);font-weight:600">Diskon ${rp(o.discountAmount)} (${esc(o.voucherCode)})</span>` : ''} · Penjual ${esc(o.sellerName)}</div>
+            <div class="small muted mt-1">Harga: ${rp(o.productPrice)}${o.discountAmount ? ` · <span style="color:var(--primary);font-weight:600">Diskon ${rp(o.discountAmount)} (${esc(o.voucherCode)})</span>` : ''} · Penjual ${esc(o.sellerName)}</div>
+            <div class="small mt-1">Bayar tunai saat COD: <strong style="color:var(--primary)">${rp(cashDue)}</strong></div>
             <div class="row wrap small mt-1" style="gap:14px"><span class="row" style="gap:5px">${icon('map-pin')} ${esc(o.mp)}</span><span class="row" style="gap:5px">${icon('calendar')} ${esc(o.time)}</span></div>
-            ${o.note ? `<div class="small mt-1" style="background:var(--surface-2);padding:8px 10px;border-radius:8px">“${esc(o.note)}”</div>` : ''}
+            ${o.note ? `<div class="small mt-1" style="background:var(--surface-2);padding:8px 10px;border-radius:8px"><strong>Catatan Anda:</strong> “${esc(o.note)}”</div>` : ''}
+            ${o.sellerNote ? `<div class="small mt-1" style="background:var(--ai-50);padding:8px 10px;border-radius:8px"><strong>Usulan penjual:</strong> “${esc(o.sellerNote)}”</div>` : ''}
+            ${o.cancelReason ? `<div class="small mt-1" style="background:var(--danger-50);color:var(--danger);padding:8px 10px;border-radius:8px"><strong>Alasan pembatalan:</strong> ${esc(o.cancelReason)}</div>` : ''}
+            ${o.status === 'Dijadwalkan' && o.handoverCode ? `<div class="notice notice-green small mt-2" style="padding:10px 12px">${icon('key-round')} <div><strong>Kode Serah Terima COD: <span style="font-size:16px;letter-spacing:.12em">${esc(o.handoverCode)}</span></strong><div class="small muted">Berikan kode ini ke penjual hanya setelah barang dicek &amp; dibayar.</div></div></div>` : ''}
+            ${o.rescheduleStatus === 'pending_buyer' && ['Menunggu konfirmasi', 'Dijadwalkan'].includes(o.status) ? `<div class="notice notice-warn small mt-2">${icon('calendar-clock')} Penjual mengusulkan jadwal baru. Setujui atau ajukan waktu lain.</div>` : ''}
+            ${o.rescheduleStatus === 'pending_seller' && ['Menunggu konfirmasi', 'Dijadwalkan'].includes(o.status) ? `<div class="small muted mt-1">${icon('clock')} Menunggu persetujuan jadwal baru dari penjual…</div>` : ''}
+            ${o.rescheduleStatus === 'accepted' ? `<div class="small mt-1" style="color:var(--primary);font-weight:600">${icon('check-circle-2')} Jadwal COD telah disepakati bersama</div>` : ''}
             <div class="row wrap mt-2">
+              ${o.rescheduleStatus === 'pending_buyer' && ['Menunggu konfirmasi', 'Dijadwalkan'].includes(o.status) ? `<button type="button" class="btn btn-sm btn-accent" onclick="App.confirmSchedule('${esc(o.id)}')">${icon('check')} Setujui Jadwal</button>` : ''}
               ${o.status === 'Dijadwalkan' ? `<button type="button" class="btn btn-sm btn-primary" onclick="App.finishOrder('${esc(o.id)}')">${icon('check')} Barang sudah diterima</button>` : ''}
-              ${['Menunggu konfirmasi', 'Dijadwalkan'].includes(o.status) ? `<button type="button" class="btn btn-sm" onclick="App.chatFromOrder('${esc(o.id)}')">${icon('message-circle')} Chat</button><button type="button" class="btn btn-sm btn-ghost btn-danger" onclick="App.cancelOrder('${esc(o.id)}')">Batalkan</button>` : ''}
+              ${['Menunggu konfirmasi', 'Dijadwalkan'].includes(o.status) ? `<button type="button" class="btn btn-sm" onclick="App.codReschedule('${esc(o.id)}')">${icon('calendar-clock')} Ubah jadwal</button><button type="button" class="btn btn-sm" onclick="App.chatFromOrder('${esc(o.id)}')">${icon('message-circle')} Chat</button><button type="button" class="btn btn-sm btn-ghost btn-danger" onclick="App.cancelOrder('${esc(o.id)}', false)">Batalkan</button>` : ''}
               ${o.status === 'Selesai' && !o.reviewed ? `<button type="button" class="btn btn-sm btn-accent" onclick="App.reviewOrder('${esc(o.id)}')">${icon('star')} Beri ulasan</button>` : ''}
               ${o.status === 'Selesai' && o.reviewed ? `<span class="small muted row" style="gap:5px">${icon('check-circle-2')} Ulasan terkirim</span>` : ''}
             </div>
@@ -915,17 +926,24 @@ function codRow(c) {
   const cat = c.productCat || 'hobi';
   const title = c.productTitle || 'Barang';
   const price = c.productPrice || 0;
+  const cashDue = c.finalPrice ?? Math.max(0, price - (c.discountAmount || 0));
   const buyer = c.buyerName || c.buyer || 'Pembeli';
   return `<div class="cod-card">
     <a href="#/produk/${esc(c.product)}" class="mini-thumb" style="background:${catOf(cat).color}">${c.productPhoto ? `<img src="${esc(c.productPhoto)}" alt="">` : icon(catOf(cat).icon)}</a>
     <div style="flex:1;min-width:0">
       <div class="row between wrap"><strong>${esc(title)}</strong>${statusBadge(c.status)}</div>
-      <div class="small muted">Dari <strong style="color:var(--text)">${esc(buyer)}</strong> · ${rp(price)}${c.discountAmount ? ` · Voucher -${rp(c.discountAmount)}` : ''}</div>
+      <div class="small muted">Dari <strong style="color:var(--text)">${esc(buyer)}</strong> · Harga: ${rp(price)}${c.discountAmount ? ` · Terima tunai: <strong style="color:var(--primary)">${rp(cashDue)}</strong> (+${rp(c.discountAmount)} subsidi voucher)` : ''}</div>
       <div class="row wrap small mt-1" style="gap:14px"><span class="row" style="gap:5px">${icon('map-pin')} ${esc(c.mp)}</span><span class="row" style="gap:5px">${icon('calendar')} ${esc(c.time)}</span></div>
-      ${c.note ? `<div class="small mt-1" style="background:var(--surface-2);padding:8px 10px;border-radius:8px">“${esc(c.note)}”</div>` : ''}
+      ${c.note ? `<div class="small mt-1" style="background:var(--surface-2);padding:8px 10px;border-radius:8px"><strong>Catatan pembeli:</strong> “${esc(c.note)}”</div>` : ''}
+      ${c.sellerNote ? `<div class="small mt-1" style="background:var(--ai-50);padding:8px 10px;border-radius:8px"><strong>Usulan Anda:</strong> “${esc(c.sellerNote)}”</div>` : ''}
+      ${c.cancelReason ? `<div class="small mt-1" style="background:var(--danger-50);color:var(--danger);padding:8px 10px;border-radius:8px"><strong>Alasan pembatalan:</strong> ${esc(c.cancelReason)}</div>` : ''}
+      ${c.rescheduleStatus === 'pending_seller' && ['Menunggu konfirmasi', 'Dijadwalkan'].includes(c.status) ? `<div class="notice notice-warn small mt-2">${icon('calendar-clock')} Pembeli mengusulkan jadwal baru. Setujui atau usulkan waktu lain.</div>` : ''}
+      ${c.rescheduleStatus === 'pending_buyer' && ['Menunggu konfirmasi', 'Dijadwalkan'].includes(c.status) ? `<div class="small muted mt-1">${icon('clock')} Menunggu konfirmasi jadwal baru dari pembeli…</div>` : ''}
+      ${c.rescheduleStatus === 'accepted' ? `<div class="small mt-1" style="color:var(--primary);font-weight:600">${icon('check-circle-2')} Jadwal COD disepakati bersama</div>` : ''}
       <div class="row wrap mt-2">
+        ${c.rescheduleStatus === 'pending_seller' && ['Menunggu konfirmasi', 'Dijadwalkan'].includes(c.status) ? `<button type="button" class="btn btn-sm btn-accent" onclick="App.confirmSchedule('${esc(c.id)}')">${icon('check')} Setujui Jadwal</button>` : ''}
         ${c.status === 'Menunggu konfirmasi' ? `<button type="button" class="btn btn-sm btn-primary" onclick="App.codAction('${esc(c.id)}','Dijadwalkan')">${icon('check')} Terima</button><button type="button" class="btn btn-sm" onclick="App.codReschedule('${esc(c.id)}')">${icon('calendar-clock')} Usulkan waktu lain</button><button type="button" class="btn btn-sm btn-ghost btn-danger" onclick="App.codAction('${esc(c.id)}','Ditolak')">Tolak</button>` : ''}
-        ${c.status === 'Dijadwalkan' ? `<button type="button" class="btn btn-sm btn-primary" onclick="App.codAction('${esc(c.id)}','Selesai')">${icon('package-check')} Tandai selesai</button><button type="button" class="btn btn-sm" onclick="App.chatBuyer('${esc(c.id)}')">${icon('message-circle')} Chat pembeli</button>` : ''}
+        ${c.status === 'Dijadwalkan' ? `<button type="button" class="btn btn-sm btn-primary" onclick="App.sellerFinishOrder('${esc(c.id)}')">${icon('package-check')} Tandai selesai</button><button type="button" class="btn btn-sm" onclick="App.codReschedule('${esc(c.id)}')">${icon('calendar-clock')} Ubah jadwal</button><button type="button" class="btn btn-sm" onclick="App.chatBuyer('${esc(c.id)}')">${icon('message-circle')} Chat pembeli</button><button type="button" class="btn btn-sm btn-ghost btn-danger" onclick="App.cancelOrder('${esc(c.id)}', true)">Batalkan COD</button>` : ''}
       </div>
     </div>
   </div>`;
@@ -951,7 +969,10 @@ async function renderCodRequests(query) {
 }
 
 async function renderMyListings() {
-  const { listings } = await Api.getSellerListings();
+  const [{ listings }, { payments }] = await Promise.all([
+    Api.getSellerListings(),
+    Api.getSellerPayments().catch(() => ({ payments: [] })),
+  ]);
   return sellerShell('seller/listing', `
     <div class="row between wrap"><div><h2>Listing Saya</h2><p class="muted">Perbarui status stok atau edit detail barang Anda.</p></div><a class="btn btn-accent" href="#/seller/jual">${icon('plus')} Tambah barang</a></div>
     <div class="card" style="padding:8px">
@@ -959,17 +980,31 @@ async function renderMyListings() {
         <thead><tr><th>Barang</th><th>Harga</th><th>Kisaran AI</th><th>Status</th><th>Dilihat</th><th></th></tr></thead>
         <tbody>${listings.map((p) => {
           const v = priceVerdict(p);
+          const locked = p.status === 'Terjual';
           return `<tr>
             <td><a class="row" href="#/produk/${esc(p.id)}"><span class="mini-thumb" style="background:${catOf(p.cat).color}">${productVisual(p)}</span><span><strong>${esc(p.title)}</strong><div class="small muted">${esc(p.posted)} · biaya listing ${Math.round(listingFee(p.price).rate * 100)}%</div></span></a></td>
             <td><strong>${rp(p.price)}</strong></td>
             <td><span class="small">${rp(p.aiMin)}–${rp(p.aiMax)}</span><div><span class="badge ${v.cls}" style="margin-top:4px">${v.label}</span></div></td>
-            <td><select class="select" style="padding:6px 10px;width:auto" onchange="App.setStatus('${esc(p.id)}',this.value)">${['Tersedia', 'Dipesan', 'Terjual'].map((s) => `<option ${p.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></td>
+            <td><select class="select" style="padding:6px 10px;width:auto" ${locked ? 'disabled title="Barang sudah terjual"' : ''} onchange="App.setStatus('${esc(p.id)}',this.value)">${['Tersedia', 'Dipesan', 'Terjual'].map((s) => `<option ${p.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></td>
             <td>${p.views}</td>
-            <td><div class="row" style="gap:4px"><a class="icon-btn" title="Edit" href="#/seller/edit/${esc(p.id)}">${icon('pencil')}</a><button type="button" class="icon-btn" title="Hapus" onclick="App.deleteListing('${esc(p.id)}')">${icon('trash-2')}</button></div></td>
+            <td><div class="row" style="gap:4px">${!locked ? `<a class="icon-btn" title="Edit" href="#/seller/edit/${esc(p.id)}">${icon('pencil')}</a>` : ''}<button type="button" class="icon-btn" title="Hapus" onclick="App.deleteListing('${esc(p.id)}')">${icon('trash-2')}</button></div></td>
           </tr>`;
         }).join('')}</tbody>
       </table></div>` : emptyState('package', 'Belum ada listing', 'Mulai jual barang menganggur Anda.', '<a class="btn btn-accent" href="#/seller/jual">Jual barang</a>')}
-    </div>`);
+    </div>
+    ${payments.length ? `<div class="card"><div class="card-title">${icon('receipt')} Riwayat Pembayaran Biaya Listing</div>
+      <div class="table-wrap mt-2"><table class="table">
+        <thead><tr><th>Barang</th><th>Metode</th><th>Referensi</th><th>Nominal</th><th>Tanggal</th><th>Status</th></tr></thead>
+        <tbody>${payments.map((pay) => `<tr>
+          <td><strong>${esc(pay.productTitle || 'Listing dihapus')}</strong><div class="small muted">${esc(pay.note || 'Biaya listing')} (${Math.round((pay.rate || 0) * 100)}%)</div></td>
+          <td>${esc(pay.method)}</td>
+          <td><code>${esc(pay.paymentRef || pay.id)}</code></td>
+          <td><strong>${rp(pay.amount)}</strong></td>
+          <td class="small muted">${esc(pay.dateLabel)}</td>
+          <td>${statusBadge(pay.status)}</td>
+        </tr>`).join('')}</tbody>
+      </table></div>
+    </div>` : ''}`);
 }
 
 async function renderSellerReviews() {
@@ -998,6 +1033,7 @@ async function renderEditListing(productId) {
   }
   if (state.ui.editingId !== productId) {
     state.ui.editingId = productId;
+    state.ui.editingOrigPrice = product.price;
     state.ui.existingPhotos = [...(product.photos || [])];
     state.ui.photoFiles = [];
     state.ui.sellCond = product.cond;
@@ -1010,6 +1046,7 @@ function renderSellForm(editProduct) {
   const isEdit = Boolean(editProduct);
   if (!isEdit && state.ui.editingId) {
     state.ui.editingId = null;
+    state.ui.editingOrigPrice = 0;
     state.ui.existingPhotos = [];
     state.ui.photoFiles = [];
     state.ui.sellCond = '';
@@ -1358,6 +1395,9 @@ const App = {
       return d.toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' });
     });
 
+    state.ui.codProductPrice = p.price;
+    state.ui.codVouchers = activeVouchers;
+
     openModal(`<div class="modal-head"><h3>Ajukan COD</h3><button type="button" class="icon-btn" onclick="App.close()">${icon('x')}</button></div>
       <form class="stack" onsubmit="App.submitCod(event,'${esc(id)}')">
         <div class="row" style="background:var(--surface-2);padding:10px;border-radius:12px"><span class="mini-thumb" style="background:${catOf(p.cat).color}">${productVisual(p)}</span><div><strong>${esc(p.title)}</strong><div class="small">${rp(p.price)}</div></div></div>
@@ -1366,11 +1406,26 @@ const App = {
           <div class="field"><label>Tanggal</label><select class="select" name="date">${dates.map((d) => `<option>${d}</option>`).join('')}</select></div>
           <div class="field"><label>Jam</label><select class="select" name="hour">${['08.00', '10.00', '12.00', '13.00', '15.00', '16.30', '19.00'].map((h) => `<option>${h}</option>`).join('')}</select></div>
         </div>
-        ${activeVouchers.length ? `<div class="field"><label>Pakai voucher diskon (opsional)</label><select class="select" name="voucherCode"><option value="">— Tanpa voucher —</option>${activeVouchers.map((v) => `<option value="${esc(v.code)}">${esc(v.code)} · Diskon ${rp(v.value)}</option>`).join('')}</select></div>` : ''}
+        ${activeVouchers.length ? `<div class="field"><label>Pakai voucher diskon (opsional)</label><select class="select" name="voucherCode" onchange="App.updateCodSummary(this.value)"><option value="">— Tanpa voucher —</option>${activeVouchers.map((v) => `<option value="${esc(v.code)}">${esc(v.code)} · Diskon ${rp(v.value)}</option>`).join('')}</select></div>` : ''}
+        <div class="fee-box" id="codPriceSummary"></div>
         <div class="field"><label>Catatan untuk penjual</label><textarea class="textarea" name="note" placeholder="cth. Boleh dites dulu? Saya bawa uang pas."></textarea></div>
         <div class="notice notice-green">${icon('shield-check')} Pembayaran dilakukan langsung saat bertemu, setelah barang dicek.</div>
         <button class="btn btn-primary btn-lg" type="submit">Kirim permintaan</button>
       </form>`);
+    App.updateCodSummary('');
+  },
+
+  updateCodSummary(voucherCode) {
+    const box = $('#codPriceSummary');
+    if (!box) return;
+    const price = state.ui.codProductPrice || 0;
+    const v = (state.ui.codVouchers || []).find((x) => x.code === voucherCode);
+    const disc = v ? Math.min(price, v.value) : 0;
+    const cashDue = Math.max(0, price - disc);
+    box.innerHTML = `
+      <div class="row"><span class="muted">Harga disepakati</span><strong>${rp(price)}</strong></div>
+      ${disc ? `<div class="row"><span class="muted">Diskon voucher (${esc(v.code)})</span><strong style="color:var(--primary)">-${rp(disc)}</strong></div>` : ''}
+      <div class="row" style="border-top:1px solid var(--border);margin-top:6px;padding-top:8px"><span>Total bayar tunai saat COD</span><strong style="color:var(--primary)">${rp(cashDue)}</strong></div>`;
   },
 
   async submitCod(e, productId) {
@@ -1455,19 +1510,56 @@ const App = {
     }
   },
 
-  cancelOrder(id) {
-    openModal(`<div class="modal-head"><h3>Batalkan pesanan?</h3><button type="button" class="icon-btn" onclick="App.close()">${icon('x')}</button></div>
-      <div class="stack"><p class="muted">Penjual akan diberi tahu. Pembatalan berulang dapat menurunkan reputasi Anda.</p>
-      <div class="row"><button type="button" class="btn btn-block" onclick="App.close()">Tidak</button><button type="button" class="btn btn-primary btn-block" style="background:var(--danger);border-color:var(--danger)" onclick="App.doCancel('${esc(id)}')">Ya, batalkan</button></div></div>`);
+  cancelOrder(id, asSeller = false) {
+    const reasons = asSeller
+      ? ['Pembeli tidak hadir di meeting point', 'Jadwal tidak cocok lagi', 'Kendala mendadak', 'Lainnya']
+      : ['Sudah dapat barang lain', 'Jadwal berubah', 'Salah pilih barang', 'Lainnya'];
+    openModal(`<div class="modal-head"><h3>Batalkan jadwal COD?</h3><button type="button" class="icon-btn" onclick="App.close()">${icon('x')}</button></div>
+      <form class="stack" onsubmit="App.doCancel(event,'${esc(id)}')">
+        <p class="muted small">${asSeller ? 'Barang akan kembali tersedia di katalog dan voucher pembeli (jika ada) akan dikembalikan.' : 'Penjual akan diberi tahu.'}</p>
+        <div class="field"><label>Alasan pembatalan</label>
+          <select class="select" name="reason">${reasons.map((r) => `<option>${esc(r)}</option>`).join('')}</select>
+        </div>
+        <div class="row"><button type="button" class="btn btn-block" onclick="App.close()">Tutup</button><button class="btn btn-primary btn-block" style="background:var(--danger);border-color:var(--danger)" type="submit">Ya, batalkan</button></div>
+      </form>`);
   },
 
-  async doCancel(id) {
+  async doCancel(e, id) {
+    e.preventDefault();
+    const reason = new FormData(e.target).get('reason') || '';
     try {
-      await Api.updateOrderStatus(id, 'Dibatalkan');
+      await Api.updateOrderStatus(id, 'Dibatalkan', { cancelReason: reason });
       closeModal();
       toast('Pesanan dibatalkan', 'x-circle');
       render();
     } catch (ex) {
+      toast(ex.message, 'alert-circle');
+    }
+  },
+
+  sellerFinishOrder(id) {
+    openModal(`<div class="modal-head"><h3>Konfirmasi Serah Terima COD</h3><button type="button" class="icon-btn" onclick="App.close()">${icon('x')}</button></div>
+      <form class="stack" onsubmit="App.submitSellerFinish(event,'${esc(id)}')">
+        <p class="muted small">Minta <strong>4 digit kode serah terima</strong> dari halaman Pesanan pembeli setelah barang diserahkan dan dibayar.</p>
+        <div class="field"><label>Kode serah terima (4 digit)</label>
+          <input class="input" name="handoverCode" inputmode="numeric" maxlength="4" pattern="\\d{4}" required placeholder="cth. 4821" style="font-size:20px;font-weight:700;letter-spacing:.2em;text-align:center" />
+        </div>
+        <p class="hint" id="pinErr" style="color:var(--danger)"></p>
+        <button class="btn btn-primary btn-lg" type="submit">${icon('package-check')} Selesaikan Transaksi</button>
+      </form>`);
+  },
+
+  async submitSellerFinish(e, id) {
+    e.preventDefault();
+    const handoverCode = String(new FormData(e.target).get('handoverCode') || '').trim();
+    const err = $('#pinErr');
+    try {
+      await Api.updateOrderStatus(id, 'Selesai', { handoverCode });
+      closeModal();
+      toast('Transaksi COD selesai 🎉', 'check-circle-2');
+      render();
+    } catch (ex) {
+      if (err) err.textContent = ex.message;
       toast(ex.message, 'alert-circle');
     }
   },
@@ -1625,7 +1717,17 @@ const App = {
     try {
       await Api.rescheduleOrder(id, d);
       closeModal();
-      toast('Jadwal COD diperbarui & dikirim ke pembeli', 'send');
+      toast('Usulan jadwal COD baru dikirim', 'send');
+      render();
+    } catch (ex) {
+      toast(ex.message, 'alert-circle');
+    }
+  },
+
+  async confirmSchedule(id) {
+    try {
+      await Api.confirmOrderSchedule(id);
+      toast('Jadwal COD baru disetujui', 'check-circle-2');
       render();
     } catch (ex) {
       toast(ex.message, 'alert-circle');
@@ -1636,8 +1738,10 @@ const App = {
     try {
       await Api.updateProductStatus(id, status);
       toast(`Status diperbarui: ${status}`);
+      render();
     } catch (ex) {
       toast(ex.message, 'alert-circle');
+      render();
     }
   },
 
@@ -1772,14 +1876,29 @@ const App = {
 
       try {
         await Api.updateProduct(editId, fd);
+        state.ui.photoFiles.forEach((pf) => URL.revokeObjectURL(pf.previewUrl));
         state.ui.photoFiles = [];
         state.ui.existingPhotos = [];
         state.ui.editingId = null;
+        state.ui.editingOrigPrice = 0;
         state.ui.sellCond = '';
         state.ui.aiResult = null;
         toast('Perubahan listing disimpan');
         go('/seller/listing');
       } catch (ex) {
+        if (ex.status === 402 && ex.data?.topUpRequired) {
+          state.ui.pendingEditFd = { id: editId, fd };
+          App.openPaymentModal({
+            title: 'Bayar selisih biaya listing',
+            itemTitle: `${d.title} (kenaikan harga)`,
+            price: d.price,
+            fee: ex.data.topUpFee,
+            rate: ex.data.newRate,
+            confirmFn: 'App.confirmEditTopUp()',
+            btnText: `Bayar ${rp(ex.data.topUpFee)} & Simpan`,
+          });
+          return;
+        }
         err.textContent = ex.message;
       }
       return;
@@ -1789,18 +1908,77 @@ const App = {
     err.textContent = '';
     const { rate, fee } = listingFee(d.price);
     state.ui.pendingListing = d;
-    openModal(`<div class="modal-head"><h3>Bayar biaya listing</h3><button type="button" class="icon-btn" onclick="App.close()">${icon('x')}</button></div>
+    App.openPaymentModal({
+      title: 'Bayar biaya listing',
+      itemTitle: d.title,
+      price: d.price,
+      fee,
+      rate,
+      confirmFn: 'App.publishListing()',
+      btnText: `Bayar ${rp(fee)} & Tayangkan`,
+    });
+  },
+
+  paymentInstructionHtml(method, fee) {
+    if (method === 'QRIS') {
+      return `<div class="notice notice-green small">${icon('qr-code')} <div><strong>Scan QRIS Prelove Campus</strong><div class="small">Merchant: Prelove Campus Official · Nominal tepat: <strong>${rp(fee)}</strong></div></div></div>`;
+    }
+    if (method === 'Transfer Virtual Account') {
+      return `<div class="notice notice-green small">${icon('landmark')} <div><strong>Virtual Account Bank Kampus</strong><div class="small">No. VA: <code>8808 1040 0026 7711</code> · Nominal: <strong>${rp(fee)}</strong></div></div></div>`;
+    }
+    return `<div class="notice notice-green small">${icon('smartphone')} <div><strong>Pembayaran ${esc(method)}</strong><div class="small">Tujuan: <code>0811-0000-7711</code> (Prelove Campus) · Nominal: <strong>${rp(fee)}</strong></div></div></div>`;
+  },
+
+  updatePayMethod(method, fee) {
+    const box = $('#payInstrBox');
+    if (box) {
+      box.innerHTML = App.paymentInstructionHtml(method, fee);
+      refreshIcons();
+    }
+  },
+
+  openPaymentModal({ title, itemTitle, price, fee, rate, confirmFn, btnText }) {
+    const methods = ['QRIS', 'GoPay', 'OVO', 'DANA', 'Transfer Virtual Account'];
+    openModal(`<div class="modal-head"><h3>${esc(title)}</h3><button type="button" class="icon-btn" onclick="App.close()">${icon('x')}</button></div>
       <div class="stack">
         <div class="fee-box">
-          <div class="row"><span class="muted">${esc(d.title)}</span><strong>${rp(d.price)}</strong></div>
-          <div class="row"><span class="muted">Biaya listing ${Math.round(rate * 100)}%</span><strong>${rp(fee)}</strong></div>
+          <div class="row"><span class="muted">${esc(itemTitle)}</span><strong>${rp(price)}</strong></div>
+          <div class="row"><span class="muted">Biaya listing (${Math.round(rate * 100)}%)</span><strong>${rp(fee)}</strong></div>
         </div>
         <div class="field"><label>Metode pembayaran</label>
-          ${['QRIS', 'GoPay', 'OVO', 'DANA', 'Transfer Virtual Account'].map((m, i) => `<label class="filter-opt" style="border:1px solid var(--border);border-radius:10px;padding:10px 12px"><input type="radio" name="pay" value="${esc(m)}" ${i === 0 ? 'checked' : ''} /> ${m}</label>`).join('')}
+          ${methods.map((m, i) => `<label class="filter-opt" style="border:1px solid var(--border);border-radius:10px;padding:10px 12px"><input type="radio" name="pay" value="${esc(m)}" ${i === 0 ? 'checked' : ''} onchange="App.updatePayMethod(this.value, ${fee})" /> ${m}</label>`).join('')}
         </div>
-        <button type="button" class="btn btn-accent btn-lg" onclick="App.publishListing()">Bayar ${rp(fee)} & Tayangkan</button>
-        <p class="small muted" style="text-align:center">Pembayaran dicatat ke riwayat transaksi listing di database.</p>
+        <div id="payInstrBox">${App.paymentInstructionHtml('QRIS', fee)}</div>
+        <button type="button" class="btn btn-accent btn-lg" onclick="${confirmFn}">${esc(btnText)}</button>
+        <p class="small muted" style="text-align:center">Pembayaran dicatat ke riwayat transaksi listing Anda dengan kode referensi resmi.</p>
       </div>`);
+  },
+
+  async confirmEditTopUp() {
+    const pending = state.ui.pendingEditFd;
+    if (!pending) return;
+    const payEl = document.querySelector('input[name="pay"]:checked');
+    const paymentMethod = payEl ? payEl.value : 'QRIS';
+    pending.fd.set('paymentMethod', paymentMethod);
+
+    try {
+      const res = await Api.updateProduct(pending.id, pending.fd);
+      state.ui.photoFiles.forEach((pf) => URL.revokeObjectURL(pf.previewUrl));
+      state.ui.photoFiles = [];
+      state.ui.existingPhotos = [];
+      state.ui.editingId = null;
+      state.ui.editingOrigPrice = 0;
+      state.ui.sellCond = '';
+      state.ui.aiResult = null;
+      state.ui.pendingEditFd = null;
+      closeModal();
+      const ref = res.topUpPayment?.paymentRef ? ` (${res.topUpPayment.paymentRef})` : '';
+      toast(`Pembayaran selisih berhasil${ref} & listing diperbarui`);
+      go('/seller/listing');
+    } catch (ex) {
+      closeModal();
+      toast(ex.message, 'alert-circle');
+    }
   },
 
   async publishListing() {

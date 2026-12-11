@@ -32,6 +32,7 @@ const Api = {
       }
       const err = new Error(data.error || `Permintaan gagal (${res.status})`);
       err.status = res.status;
+      err.data = data;
       throw err;
     }
     return data;
@@ -63,13 +64,15 @@ const Api = {
   getStore: (id) => Api.request('/sellers/' + encodeURIComponent(id)),
   getSellerDashboard: () => Api.request('/seller/dashboard'),
   getSellerListings: () => Api.request('/seller/listings'),
+  getSellerPayments: () => Api.request('/seller/payments'),
 
   // Orders & Reviews
   createOrder: (body) => Api.request('/orders', { method: 'POST', body }),
   getBuyerOrders: () => Api.request('/orders/buyer'),
   getSellerOrders: () => Api.request('/orders/seller'),
-  updateOrderStatus: (id, status) => Api.request('/orders/' + encodeURIComponent(id) + '/status', { method: 'PATCH', body: { status } }),
+  updateOrderStatus: (id, status, extra = {}) => Api.request('/orders/' + encodeURIComponent(id) + '/status', { method: 'PATCH', body: { status, ...extra } }),
   rescheduleOrder: (id, body) => Api.request('/orders/' + encodeURIComponent(id) + '/reschedule', { method: 'PATCH', body }),
+  confirmOrderSchedule: (id) => Api.request('/orders/' + encodeURIComponent(id) + '/confirm-schedule', { method: 'POST' }),
   reviewOrder: (id, body) => Api.request('/orders/' + encodeURIComponent(id) + '/review', { method: 'POST', body }),
 
   // Wishlist
