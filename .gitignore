@@ -1,11 +1,22 @@
-# Dependensi & hasil sementara
+# Dependencies & environment
 node_modules/
-.venv/
-tutorial/build/
-__pycache__/
+.env
+.env.*
+!.env.example
 
-# Lokal
+# SQLite database files
+data/*.db
+data/*.db-wal
+data/*.db-shm
+
+# User uploaded files
+uploads/products/*
+!uploads/products/.gitkeep
+uploads/tickets/*
+!uploads/tickets/.gitkeep
+
+# OS & editor
+.DS_Store
 .vercel/
 .claude/
-.DS_Store
-.env*
+__pycache__/

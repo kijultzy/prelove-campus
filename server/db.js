@@ -1,0 +1,191 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const { DatabaseSync } = require('node:sqlite');
+
+const ROOT_DIR = path.resolve(__dirname, '..');
+
+function ensureDirs(dbPath) {
+  const dirs = [
+    path.dirname(dbPath),
+    path.join(ROOT_DIR, 'uploads', 'products'),
+    path.join(ROOT_DIR, 'uploads', 'tickets'),
+  ];
+  for (const d of dirs) {
+    fs.mkdirSync(d, { recursive: true });
+  }
+}
+
+function initDb(customPath) {
+  const resolvedPath = path.resolve(
+    ROOT_DIR,
+    customPath || process.env.DB_PATH || './data/prelove.db'
+  );
+  ensureDirs(resolvedPath);
+
+  const db = new DatabaseSync(resolvedPath);
+  db.exec('PRAGMA foreign_keys = ON;');
+  db.exec('PRAGMA journal_mode = WAL;');
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      email TEXT UNIQUE NOT NULL,
+      password_hash TEXT NOT NULL,
+      nim TEXT,
+      prodi TEXT,
+      angkatan INTEGER,
+      wa TEXT,
+      mp TEXT,
+      role TEXT NOT NULL DEFAULT 'buyer',
+      points INTEGER NOT NULL DEFAULT 0,
+      is_verified INTEGER NOT NULL DEFAULT 1,
+      joined_label TEXT,
+      response_time TEXT DEFAULT '± 15 menit',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS otp_codes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      email TEXT NOT NULL,
+      code TEXT NOT NULL,
+      purpose TEXT NOT NULL,
+      payload_json TEXT,
+      expires_at TEXT NOT NULL,
+      used INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS products (
+      id TEXT PRIMARY KEY,
+      seller_id TEXT NOT NULL REFERENCES users(id),
+      title TEXT NOT NULL,
+      cat TEXT NOT NULL,
+      price INTEGER NOT NULL,
+      new_price INTEGER,
+      ai_min INTEGER NOT NULL,
+      ai_max INTEGER NOT NULL,
+      cond TEXT NOT NULL,
+      defects TEXT NOT NULL,
+      size TEXT,
+      usage TEXT,
+      months INTEGER,
+      reason TEXT,
+      mp TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'Tersedia',
+      is_ad INTEGER NOT NULL DEFAULT 0,
+      icon TEXT,
+      views INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS product_photos (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      product_id TEXT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+      url TEXT NOT NULL,
+      sort_order INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS listing_payments (
+      id TEXT PRIMARY KEY,
+      product_id TEXT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+      seller_id TEXT NOT NULL REFERENCES users(id),
+      amount INTEGER NOT NULL,
+      rate REAL NOT NULL,
+      method TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'Lunas',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS orders (
+      id TEXT PRIMARY KEY,
+      product_id TEXT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+      buyer_id TEXT NOT NULL REFERENCES users(id),
+      seller_id TEXT NOT NULL REFERENCES users(id),
+      mp TEXT NOT NULL,
+      scheduled_time TEXT NOT NULL,
+      note TEXT,
+      status TEXT NOT NULL DEFAULT 'Menunggu konfirmasi',
+      voucher_code TEXT,
+      discount_amount INTEGER NOT NULL DEFAULT 0,
+      reviewed INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS reviews (
+      id TEXT PRIMARY KEY,
+      order_id TEXT UNIQUE REFERENCES orders(id) ON DELETE SET NULL,
+      product_id TEXT REFERENCES products(id) ON DELETE SET NULL,
+      seller_id TEXT NOT NULL REFERENCES users(id),
+      buyer_id TEXT REFERENCES users(id),
+      reviewer_name TEXT NOT NULL,
+      rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),
+      text TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS wishlists (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      product_id TEXT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, product_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS points_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      delta INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS vouchers (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      code TEXT UNIQUE NOT NULL,
+      discount_value INTEGER NOT NULL,
+      points_cost INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'Aktif',
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS tickets (
+      id TEXT PRIMARY KEY,
+      ticket_no TEXT UNIQUE NOT NULL,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      type TEXT NOT NULL,
+      ref_title TEXT,
+      desc TEXT NOT NULL,
+      proof_url TEXT,
+      status TEXT NOT NULL DEFAULT 'Diproses',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS reports (
+      id TEXT PRIMARY KEY,
+      product_id TEXT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+      reporter_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      reason TEXT NOT NULL,
+      detail TEXT,
+      status TEXT NOT NULL DEFAULT 'Ditinjau',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS notifications (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      icon TEXT NOT NULL,
+      message TEXT NOT NULL,
+      link TEXT,
+      is_read INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+  `);
+
+  return db;
+}
+
+module.exports = { initDb, ROOT_DIR };
