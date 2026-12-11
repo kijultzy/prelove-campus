@@ -1,0 +1,11 @@
+# Dependensi & hasil sementara
+node_modules/
+.venv/
+tutorial/build/
+__pycache__/
+
+# Lokal
+.vercel/
+.claude/
+.DS_Store
+.env*
