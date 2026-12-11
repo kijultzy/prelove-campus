@@ -72,6 +72,15 @@ function createApp(options = {}) {
     res.json({ ok: true, service: 'prelove-campus' });
   });
 
+  app.get('/api/stats', (_req, res) => {
+    const registeredStudents = db.prepare("SELECT COUNT(*) AS c FROM users WHERE role != 'admin'").get().c;
+    const totalListings = db.prepare('SELECT COUNT(*) AS c FROM products WHERE is_deleted = 0').get().c;
+    const completedDeals = db.prepare("SELECT COUNT(*) AS c FROM orders WHERE status = 'Selesai'").get().c;
+    const avgRow = db.prepare('SELECT AVG(rating) AS avg, COUNT(*) AS cnt FROM reviews').get();
+    const avgRating = avgRow.cnt > 0 ? Math.round(avgRow.avg * 10) / 10 : 4.8;
+    res.json({ registeredStudents, totalListings, completedDeals, avgRating });
+  });
+
   app.use('/api', apiWriteLimiter);
   app.use('/api/auth', createAuthRouter(db, {
     ...authMw,

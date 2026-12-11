@@ -410,6 +410,28 @@ function createAuthRouter(db, { requireAuth, limiters = {}, otpCooldownMs = 30_0
     }
   });
 
+  router.post('/change-password', requireAuth, limitLogin, async (req, res, next) => {
+    try {
+      const currentPassword = String(req.body?.currentPassword || '');
+      const newPassword = String(req.body?.newPassword || '');
+      if (!currentPassword) throw httpError(400, 'Kata sandi saat ini wajib diisi.');
+      const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+      if (!user) throw httpError(404, 'Akun tidak ditemukan.');
+      const match = await bcrypt.compare(currentPassword, user.password_hash);
+      if (!match) throw httpError(401, 'Kata sandi saat ini salah.');
+      validatePassword(newPassword);
+      if (newPassword === currentPassword) {
+        throw httpError(400, 'Kata sandi baru tidak boleh sama dengan kata sandi saat ini.');
+      }
+      const newHash = await bcrypt.hash(newPassword, 10);
+      db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(newHash, user.id);
+      notify(db, user.id, 'lock', 'Kata sandi akunmu berhasil diperbarui.', '#/profil');
+      res.json({ ok: true, message: 'Kata sandi berhasil diperbarui.' });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   return router;
 }
 

@@ -10,7 +10,7 @@
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
     "seed": "node server/seed.js",
-    "test": "node --test tests/e2e.test.js tests/stage1-security.test.js tests/stage2-transactions.test.js tests/stage3-performance-admin.test.js"
+    "test": "node --test tests/e2e.test.js tests/stage1-security.test.js tests/stage2-transactions.test.js tests/stage3-performance-admin.test.js tests/stage4-ux-api.test.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

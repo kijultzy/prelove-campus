@@ -2,7 +2,7 @@ const crypto = require('node:crypto');
 const express = require('express');
 const { verifyUploadedImages, cleanupReqFiles, safeUnlinkUpload } = require('../middleware/upload');
 const { estimateFairPrice, listingFee } = require('../services/ai');
-const { hydrateProducts } = require('../services/catalog');
+const { hydrateProducts, formatRelativeTime } = require('../services/catalog');
 const { notify } = require('../services/notifications');
 const {
   VALID_PAYMENT_METHODS,
@@ -213,7 +213,24 @@ function createProductsRouter(db, { requireAuth, optionalAuth, uploadProductPhot
     `).all(row.cat, row.id);
     const similar = hydrateProducts(db, simRows, Boolean(req.user));
 
-    res.json({ product, reviews, similar });
+    const comments = db.prepare(`
+      SELECT c.id, c.user_id, c.body, c.created_at, u.name AS author_name, u.prodi AS author_prodi
+      FROM product_comments c
+      JOIN users u ON u.id = c.user_id
+      WHERE c.product_id = ?
+      ORDER BY c.created_at ASC
+      LIMIT 50
+    `).all(row.id).map((c) => ({
+      id: c.id,
+      userId: c.user_id,
+      authorName: c.author_name,
+      authorProdi: c.author_prodi,
+      isSeller: c.user_id === row.seller_id,
+      body: c.body,
+      time: formatRelativeTime(c.created_at),
+    }));
+
+    res.json({ product, reviews, similar, comments });
   });
 
   router.post('/', requireAuth, uploadProductPhotos.array('photos', 4), verifyUploadedImages, (req, res, next) => {
@@ -227,6 +244,11 @@ function createProductsRouter(db, { requireAuth, optionalAuth, uploadProductPhot
 
       const v = validateProductInput(b, { partial: false });
       const cleanedWa = b.wa ? cleanWa(b.wa, { required: false }) : '';
+      const effectiveWa = cleanedWa || req.user.wa || '';
+      if (!effectiveWa) {
+        cleanupReqFiles(req);
+        return res.status(400).json({ error: 'Nomor WhatsApp aktif wajib diisi agar pembeli dapat menghubungimu saat COD.' });
+      }
 
       const est = estimateFairPrice(db, {
         cat: v.cat,
@@ -563,6 +585,58 @@ function createProductsRouter(db, { requireAuth, optionalAuth, uploadProductPhot
 
     notify(db, req.user.id, 'shield-check', `Laporan untuk “${existing.title}” (${reason}) telah diterima admin.`, '');
     res.status(201).json({ id, status: 'Ditinjau' });
+  });
+
+  router.post('/:id/comments', requireAuth, (req, res) => {
+    const existing = db.prepare('SELECT * FROM products WHERE id = ? AND is_deleted = 0').get(req.params.id);
+    if (!existing) return res.status(404).json({ error: 'Barang tidak ditemukan.' });
+
+    const body = String(req.body?.body || '').trim();
+    if (body.length < 2 || body.length > 500) {
+      return res.status(400).json({ error: 'Pertanyaan atau komentar harus antara 2–500 karakter.' });
+    }
+
+    const nowIso = new Date().toISOString();
+    const info = db.prepare(`
+      INSERT INTO product_comments (product_id, user_id, body, created_at)
+      VALUES (?, ?, ?, ?)
+    `).run(existing.id, req.user.id, body, nowIso);
+
+    if (req.user.id !== existing.seller_id) {
+      notify(
+        db,
+        existing.seller_id,
+        'message-circle',
+        `${req.user.name} bertanya tentang “${existing.title}”: "${body.slice(0, 60)}${body.length > 60 ? '…' : ''}"`,
+        `#/produk/${existing.id}`
+      );
+    } else {
+      const askers = db.prepare(`
+        SELECT DISTINCT user_id FROM product_comments
+        WHERE product_id = ? AND user_id != ?
+      `).all(existing.id, existing.seller_id);
+      for (const a of askers) {
+        notify(
+          db,
+          a.user_id,
+          'message-circle',
+          `Penjual membalas diskusi pada “${existing.title}”.`,
+          `#/produk/${existing.id}`
+        );
+      }
+    }
+
+    res.status(201).json({
+      comment: {
+        id: Number(info.lastInsertRowid),
+        userId: req.user.id,
+        authorName: req.user.name,
+        authorProdi: req.user.prodi,
+        isSeller: req.user.id === existing.seller_id,
+        body,
+        time: formatRelativeTime(nowIso),
+      },
+    });
   });
 
   return router;

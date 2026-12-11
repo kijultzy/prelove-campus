@@ -1,5 +1,8 @@
 // Prelove Campus — Frontend terhubung penuh ke REST API backend (Express + SQLite).
 
+const ANGKATAN_YEARS = [2026, 2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018];
+const OTP_STORAGE_KEY = 'pc_pending_otp';
+
 const state = {
   user: null,
   wishIds: [],
@@ -21,10 +24,14 @@ const state = {
     pendingEditFd: null,
     reviewStars: 5,
     ticketProofName: '',
+    lightboxPhotos: [],
+    lightboxIdx: 0,
+    lastCounterSync: 0,
   },
   booted: false,
   renderSeq: 0,
   lastRouteKey: null,
+  lastFocusedEl: null,
 };
 
 const viewCache = {
@@ -74,13 +81,103 @@ function toast(msg, ic = 'check-circle-2') {
 }
 
 function openModal(html) {
+  state.lastFocusedEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   $('#modalBody').innerHTML = html;
   $('#modal').hidden = false;
   refreshIcons();
+  const focusEl = $('#modalBody')?.querySelector('input:not([type=hidden]), select, textarea, button[type=submit]');
+  if (focusEl) setTimeout(() => focusEl.focus(), 10);
 }
-function closeModal() { $('#modal').hidden = true; }
+function closeModal() {
+  const modal = $('#modal');
+  if (modal && !modal.hidden) {
+    modal.hidden = true;
+    if (state.lastFocusedEl?.isConnected) {
+      state.lastFocusedEl.focus();
+    }
+    state.lastFocusedEl = null;
+  }
+}
 function refreshIcons() { if (window.lucide) lucide.createIcons(); }
 function go(path) { location.hash = path; }
+
+function pwFieldHtml({ name, id = '', label = '', extraLabelHtml = '', placeholder = '••••••••', autocomplete = 'off', minlength = 0, required = false }) {
+  const inputId = id || `pw_${name}_${Math.random().toString(36).slice(2, 6)}`;
+  const reqAttr = required ? ' required' : '';
+  const minAttr = minlength ? ` minlength="${minlength}"` : '';
+  return `<div class="field">
+    ${label || extraLabelHtml ? `<div class="row between"><label for="${esc(inputId)}">${esc(label)}</label>${extraLabelHtml}</div>` : ''}
+    <div class="pw-wrap">
+      <input class="input" id="${esc(inputId)}" name="${esc(name)}" type="password" placeholder="${esc(placeholder)}" autocomplete="${esc(autocomplete)}"${minAttr}${reqAttr} />
+      <button type="button" class="pw-toggle" aria-label="Tampilkan atau sembunyikan kata sandi" onclick="App.togglePw(this)">${icon('eye')}</button>
+    </div>
+  </div>`;
+}
+
+async function withBusy(triggerOrEvent, busyText, fn) {
+  let btn = null;
+  if (triggerOrEvent?.submitter instanceof HTMLElement) {
+    btn = triggerOrEvent.submitter;
+  } else if (triggerOrEvent?.target instanceof HTMLFormElement) {
+    btn = triggerOrEvent.target.querySelector('button[type="submit"], button:not([type])');
+  } else if (triggerOrEvent?.currentTarget instanceof HTMLElement) {
+    btn = triggerOrEvent.currentTarget;
+  } else if (triggerOrEvent instanceof HTMLElement) {
+    btn = triggerOrEvent;
+  } else if (typeof window !== 'undefined' && window.event?.target?.closest) {
+    btn = window.event.target.closest('button');
+  }
+  if (btn?.dataset?.busy === '1') return;
+  const prevHtml = btn ? btn.innerHTML : '';
+  const prevDisabled = btn ? btn.disabled : false;
+  if (btn) {
+    btn.dataset.busy = '1';
+    btn.disabled = true;
+    if (busyText) btn.textContent = busyText;
+  }
+  try {
+    return await fn();
+  } finally {
+    if (btn) {
+      delete btn.dataset.busy;
+      if (btn.isConnected) {
+        btn.disabled = prevDisabled;
+        btn.innerHTML = prevHtml;
+        refreshIcons();
+      }
+    }
+  }
+}
+
+function savePendingOtp() {
+  try {
+    sessionStorage.setItem(OTP_STORAGE_KEY, JSON.stringify({
+      regRole: state.ui.regRole,
+      regData: state.ui.regData,
+      devOtpHint: state.ui.devOtpHint,
+    }));
+  } catch { /* abaikan quota sessionStorage */ }
+}
+
+function loadPendingOtp() {
+  try {
+    const raw = sessionStorage.getItem(OTP_STORAGE_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    if (parsed?.regData?.email) {
+      state.ui.regRole = parsed.regRole || 'buyer';
+      state.ui.regData = parsed.regData;
+      state.ui.devOtpHint = parsed.devOtpHint || '';
+      state.ui.regStep = 2;
+      return true;
+    }
+  } catch { /* abaikan */ }
+  return false;
+}
+
+function clearPendingOtp() {
+  try { sessionStorage.removeItem(OTP_STORAGE_KEY); } catch { /* abaikan */ }
+}
 
 function waLink(waDigits, text) {
   const clean = String(waDigits || '').replace(/\D/g, '').replace(/^0/, '');
@@ -153,6 +250,11 @@ function guardView(role, contentPromise) {
 
 async function resolveRoute(parts, query) {
   const root = parts[0] || '';
+  if (state.user && (root === 'login' || root === 'daftar')) {
+    const target = state.user.isAdmin ? '/admin' : (isSeller() ? '/seller' : '/');
+    go(target);
+    return `<div class="container page"><div class="card empty"><div class="loader"><i></i><i></i><i></i></div></div></div>`;
+  }
   if (root === '') return renderHome();
   if (root === 'login') return renderLogin(parts, query);
   if (root === 'daftar') return renderRegister(parts, query);
@@ -174,6 +276,14 @@ async function render() {
   if (!state.booted) {
     state.booted = true;
     await syncSession();
+  } else if (state.user && Date.now() - (state.ui.lastCounterSync || 0) > 15_000) {
+    state.ui.lastCounterSync = Date.now();
+    refreshCounters().then(() => {
+      if (seq === state.renderSeq) {
+        $('#topbar').innerHTML = renderTopbar(parseHash().parts);
+        refreshIcons();
+      }
+    });
   }
   if (seq !== state.renderSeq) return;
 
@@ -260,7 +370,7 @@ function renderTopbar(parts) {
     ? `${isSeller()
         ? `<a class="btn btn-accent btn-sm hide-sm" href="#/seller/jual">${icon('plus')} Jual Barang</a>`
         : `<a class="icon-btn hide-sm" href="#/wishlist" title="Wishlist">${icon('heart')}</a>`}
-       <button type="button" class="icon-btn hide-sm" title="Notifikasi" onclick="App.notifications()">${icon('bell')}${state.unreadNotifs > 0 ? '<span class="dot"></span>' : ''}</button>
+       <button type="button" class="icon-btn notif-btn" title="Notifikasi" onclick="App.notifications()">${icon('bell')}${state.unreadNotifs > 0 ? '<span class="dot"></span>' : ''}</button>
        <div class="user-menu">
          <button type="button" class="user-menu-btn" onclick="App.toggleMenu(event)">
            <span class="avatar ${isSeller() ? 'alt' : ''}">${initials(u.name)}</span>
@@ -272,6 +382,7 @@ function renderTopbar(parts) {
              <span class="role-pill ${isSeller() ? 'role-seller' : 'role-buyer'} mt-1">${icon(isSeller() ? 'store' : 'shopping-bag')} Mode ${isSeller() ? 'Penjual' : 'Pembeli'}</span>
            </div>
            <button type="button" class="dd-item" onclick="App.switchRole('${isSeller() ? 'buyer' : 'seller'}')">${icon('repeat')} Beralih ke mode ${isSeller() ? 'Pembeli' : 'Penjual'}</button>
+           <button type="button" class="dd-item" onclick="App.notifications()">${icon('bell')} Notifikasi ${state.unreadNotifs > 0 ? `<span class="badge badge-accent">${state.unreadNotifs}</span>` : ''}</button>
            <a href="#/profil">${icon('user')} Profil Saya</a>
            ${u.isAdmin ? `<a href="#/admin">${icon('shield')} Panel Admin</a>` : ''}
            ${isSeller() ? `<a href="#/toko/${esc(u.id)}">${icon('store')} Lihat Toko Saya</a>` : `<a href="#/poin">${icon('gift')} Poin Loyalitas</a>`}
@@ -328,7 +439,7 @@ function productCard(p) {
         ${p.ad ? `<span class="badge badge-accent">${icon('zap')} Unggulan</span>` : ''}
         ${p.status !== 'Tersedia' ? statusBadge(p.status) : ''}
       </div>
-      ${!isSeller() ? `<button type="button" class="wish ${wished ? 'on' : ''}" onclick="App.toggleWish(event,'${esc(p.id)}')" aria-label="Simpan">${icon('heart')}</button>` : ''}
+      ${!(state.user && p.seller === state.user.id) ? `<button type="button" class="wish ${wished ? 'on' : ''}" onclick="App.toggleWish(event,'${esc(p.id)}')" aria-label="Simpan">${icon('heart')}</button>` : ''}
     </div>
     <div class="p-body">
       <div class="p-title">${esc(p.title)}</div>
@@ -346,12 +457,16 @@ function emptyState(ic, title, text, action = '') {
 
 /* ================= Halaman: Beranda ================= */
 async function renderHome() {
-  const { products: all } = await Api.listProducts();
+  const [{ products: all }, statsRes] = await Promise.all([
+    Api.listProducts(),
+    Api.getStats().catch(() => null),
+  ]);
   const products = all.filter((p) => p.status === 'Tersedia');
   const featured = products.filter((p) => p.ad).slice(0, 4);
   const latest = products.filter((p) => !p.ad).slice(0, 8);
-  const hp = products[0] || all[0];
+  const hp = featured[0] || products[0] || all[0];
   const hpSeller = hp?.sellerInfo || { rating: 4.9, reviews: 32 };
+  const stats = statsRes || { registeredStudents: 0, completedDeals: 0, avgRating: 4.8 };
 
   return `
   <section class="hero"><div class="container hero-grid">
@@ -361,24 +476,28 @@ async function renderHome() {
       <p class="lead">Satu tempat jual-beli barang preloved antar mahasiswa. Harga wajar dibantu AI Partner, penjual terverifikasi, dan serah terima lewat COD di meeting point kampus.</p>
       <div class="hero-cta">
         <a class="btn btn-primary btn-lg" href="#/katalog">${icon('search')} Cari Barang</a>
-        <a class="btn btn-lg" href="${state.user ? (isSeller() ? '#/seller/jual' : '#/seller') : '#/daftar?role=seller'}">${icon('tag')} Mulai Jualan</a>
+        ${state.user
+          ? (isSeller()
+              ? `<a class="btn btn-lg" href="#/seller/jual">${icon('tag')} Mulai Jualan</a>`
+              : `<button type="button" class="btn btn-lg" onclick="App.startSelling(this)">${icon('tag')} Mulai Jualan</button>`)
+          : `<a class="btn btn-lg" href="#/daftar?role=seller">${icon('tag')} Mulai Jualan</a>`}
       </div>
       <div class="hero-stats">
-        <div><strong>1.200+</strong><span class="muted small">Mahasiswa terdaftar</span></div>
-        <div><strong>850+</strong><span class="muted small">Barang berpindah tangan</span></div>
-        <div><strong>4.8</strong><span class="muted small">Rata-rata rating</span></div>
+        <div><strong>${stats.registeredStudents.toLocaleString('id-ID')}</strong><span class="muted small">Mahasiswa terdaftar</span></div>
+        <div><strong>${stats.completedDeals.toLocaleString('id-ID')}</strong><span class="muted small">Transaksi selesai</span></div>
+        <div><strong>${Number(stats.avgRating || 4.8).toFixed(1)}</strong><span class="muted small">Rata-rata rating</span></div>
       </div>
     </div>
     ${hp ? `<div class="hero-visual">
-      <div class="hero-card">
+      <a class="hero-card" href="#/produk/${esc(hp.id)}">
         <div class="p-thumb" style="background:${catOf(hp.cat).color};border-radius:12px">${productVisual(hp)}
-          <div class="tl"><span class="badge badge-accent">${icon('zap')} Unggulan</span></div></div>
+          <div class="tl">${hp.ad ? `<span class="badge badge-accent">${icon('zap')} Unggulan</span>` : `<span class="badge badge-green">Tersedia</span>`}</div></div>
         <div class="mt-2 row between"><strong>${esc(hp.title)}</strong><span class="p-price">${rp(hp.price)}</span></div>
         <div class="ai-check mt-2">
           <div class="row small" style="font-weight:700;color:var(--ai)">${icon('sparkles')} AI Partner: ${priceVerdict(hp).label}</div>
           <div class="small muted mt-1">Kisaran pasar ${rp(hp.aiMin)} – ${rp(hp.aiMax)} untuk kondisi “${esc(hp.cond)}”.</div>
         </div>
-      </div>
+      </a>
       <div class="hero-float f1"><span class="ic-circle" style="background:var(--primary-50);color:var(--primary)">${icon('map-pin')}</span>COD di ${esc(hp.mp)}</div>
       <div class="hero-float f2"><span class="ic-circle" style="background:#FFF6DC;color:var(--star)">${icon('star')}</span>${hpSeller.rating > 0 ? hpSeller.rating.toFixed(1) : 'Baru'} · ${hpSeller.reviews} ulasan</div>
     </div>` : ''}
@@ -481,12 +600,17 @@ function renderLogin(parts, query) {
       <div class="field"><label for="email">Email kampus</label>
         <input class="input" id="email" name="email" type="email" placeholder="nama@student.${CAMPUS_DOMAIN}" autocomplete="email" />
         <span class="hint" id="emailErr"></span></div>
-      <div class="field"><div class="row between"><label for="pw">Kata sandi</label><button type="button" class="link-btn small" style="color:var(--primary);font-weight:600" onclick="App.forgot()">Lupa kata sandi?</button></div>
-        <input class="input" id="pw" name="password" type="password" placeholder="••••••••" autocomplete="current-password" /></div>
+      ${pwFieldHtml({
+        name: 'password',
+        id: 'pw',
+        label: 'Kata sandi',
+        extraLabelHtml: `<button type="button" class="link-btn small" style="color:var(--primary);font-weight:600" onclick="App.forgot()">Lupa kata sandi?</button>`,
+        autocomplete: 'current-password',
+      })}
       <button class="btn btn-primary btn-lg btn-block" type="submit">Masuk sebagai ${state.ui.loginRole === 'seller' ? 'Penjual' : 'Pembeli'}</button>
       <div class="divider">atau coba cepat (akun demo)</div>
-      <div class="row"><button type="button" class="btn btn-block" onclick="App.demo('buyer')">${icon('shopping-bag')} Demo Pembeli</button><button type="button" class="btn btn-block" onclick="App.demo('seller')">${icon('store')} Demo Penjual</button></div>
-      <div class="row"><button type="button" class="btn btn-sm btn-block" onclick="App.demo('admin')">${icon('shield')} Demo Admin Moderasi</button></div>
+      <div class="row"><button type="button" class="btn btn-block" onclick="App.demo('buyer', this)">${icon('shopping-bag')} Demo Pembeli</button><button type="button" class="btn btn-block" onclick="App.demo('seller', this)">${icon('store')} Demo Penjual</button></div>
+      <div class="row"><button type="button" class="btn btn-sm btn-block" onclick="App.demo('admin', this)">${icon('shield')} Demo Admin Moderasi</button></div>
       <p class="small muted" style="text-align:center">Belum punya akun? <a href="#/daftar" style="color:var(--primary);font-weight:700">Daftar sekarang</a></p>
     </form></div>
   </div>`;
@@ -494,6 +618,7 @@ function renderLogin(parts, query) {
 
 function renderRegister(parts, query) {
   if (query.get('role')) state.ui.regRole = query.get('role');
+  if (state.ui.regStep === 1 && !state.ui.regData) loadPendingOtp();
   const side = authSide('Gabung komunitas jual-beli mahasiswa', [
     ['mail-check', 'Daftar pakai email kampus', 'Verifikasi resmi lewat kode OTP 6 digit.'],
     ['shield-check', 'Aman & transparan', 'Rating, ulasan, dan fitur lapor penipuan.'],
@@ -505,12 +630,12 @@ function renderRegister(parts, query) {
     return `<div class="auth-wrap">${side}
       <div class="auth-main"><form class="auth-box stack" onsubmit="App.verifyOtp(event)">
         <span class="ic-circle" style="width:56px;height:56px;background:var(--primary-50);color:var(--primary)">${icon('mail-check')}</span>
-        <div><h1>Verifikasi email kampus</h1><p class="muted mt-1">Kami mengirim 6 digit kode ke <strong>${esc(email)}</strong>. Masukkan kode tersebut di bawah.</p></div>
-        <div class="otp">${Array.from({ length: 6 }, (_, i) => `<input maxlength="1" inputmode="numeric" oninput="App.otpNext(this, ${i})" />`).join('')}</div>
+        <div><h1>Verifikasi email kampus</h1><p class="muted mt-1">Kami mengirim 6 digit kode ke <strong>${esc(email)}</strong>. Anda juga dapat langsung tempel (paste) 6 digit kode.</p></div>
+        <div class="otp">${Array.from({ length: 6 }, (_, i) => `<input maxlength="1" inputmode="numeric" aria-label="Digit OTP ${i + 1}" oninput="App.otpNext(this, ${i})" onkeydown="App.otpKey(event, this, ${i})" onpaste="App.otpPaste(event)" />`).join('')}</div>
         ${state.ui.devOtpHint ? `<div class="notice notice-green small">${icon('terminal')} Mode lokal (tanpa SMTP): kode OTP Anda adalah <strong id="devOtpCode">${esc(state.ui.devOtpHint)}</strong></div>` : '<p class="small muted">Periksa kotak masuk email kampus Anda.</p>'}
         <p class="hint" id="otpErr" style="color:var(--danger)"></p>
         <button class="btn btn-primary btn-lg btn-block" type="submit">Verifikasi & Buat Akun</button>
-        <div class="row between small"><button type="button" class="link-btn muted" onclick="App.regBack()">${icon('arrow-left')} Ubah data</button><button type="button" class="link-btn" style="color:var(--primary);font-weight:600" onclick="App.resendRegOtp()">Kirim ulang kode</button></div>
+        <div class="row between small"><button type="button" class="link-btn muted" onclick="App.regBack()">${icon('arrow-left')} Ubah data</button><button type="button" class="link-btn" style="color:var(--primary);font-weight:600" onclick="App.resendRegOtp(this)">Kirim ulang kode</button></div>
       </form></div></div>`;
   }
 
@@ -522,11 +647,11 @@ function renderRegister(parts, query) {
       <div class="field"><label>Email kampus</label><input class="input" name="email" type="email" placeholder="nama@student.${CAMPUS_DOMAIN}" /><span class="hint">Hanya email resmi berakhiran @${CAMPUS_DOMAIN} / @student.${CAMPUS_DOMAIN}.</span></div>
       <div class="form-grid">
         <div class="field"><label>NIM</label><input class="input" name="nim" inputmode="numeric" placeholder="1040xxxxxxxx" /></div>
-        <div class="field"><label>Angkatan</label><select class="select" name="angkatan">${[2026, 2025, 2024, 2023, 2022].map((y) => `<option>${y}</option>`).join('')}</select></div>
+        <div class="field"><label>Angkatan</label><select class="select" name="angkatan">${ANGKATAN_YEARS.map((y) => `<option>${y}</option>`).join('')}</select></div>
       </div>
       <div class="field"><label>Program studi</label><input class="input" name="prodi" placeholder="cth. Teknik Industri" /></div>
       <div class="field"><label>No. WhatsApp</label><div class="input-group"><span>+62</span><input name="wa" inputmode="tel" placeholder="81234567890" /></div><span class="hint">Dipakai untuk koordinasi COD setelah pengajuan dibuat.</span></div>
-      <div class="field"><label>Kata sandi</label><input class="input" name="password" type="password" placeholder="Minimal 8 karakter" /></div>
+      ${pwFieldHtml({ name: 'password', label: 'Kata sandi', placeholder: 'Minimal 8 karakter', autocomplete: 'new-password' })}
       <label class="checkbox"><input type="checkbox" name="agree" /> <span>Saya setuju dengan Syarat & Ketentuan serta berkomitmen jujur soal kondisi barang.</span></label>
       <p class="hint" id="regErr" style="color:var(--danger)"></p>
       <button class="btn btn-primary btn-lg btn-block" type="submit">Lanjut verifikasi email</button>
@@ -615,7 +740,7 @@ async function renderDetail(parts) {
     throw err;
   }
 
-  const { product: p, reviews, similar } = data;
+  const { product: p, reviews, similar, comments = [] } = data;
   viewCache.products[p.id] = p;
   const s = p.sellerInfo;
   const c = catOf(p.cat);
@@ -625,6 +750,8 @@ async function renderDetail(parts) {
   const lo = p.aiMin * 0.75, hi = p.aiMax * 1.25;
   const pct = (n) => Math.min(96, Math.max(4, ((n - lo) / (hi - lo)) * 100));
   const photos = p.photos?.length ? p.photos : (p.photo ? [p.photo] : []);
+  state.ui.lightboxPhotos = photos;
+  state.ui.lightboxIdx = 0;
   const hasSavings = Boolean(p.newPrice && p.price < p.newPrice);
   const savingsPct = hasSavings ? Math.round((1 - p.price / p.newPrice) * 100) : 0;
 
@@ -650,12 +777,13 @@ async function renderDetail(parts) {
     <div class="breadcrumb"><a href="#/">Beranda</a>${icon('chevron-right')}<a href="#/katalog">Katalog</a>${icon('chevron-right')}<a href="#/katalog?cat=${c.id}">${c.name}</a>${icon('chevron-right')}<span>${esc(p.title)}</span></div>
     <div class="detail">
       <div class="detail-left">
-        <div class="gallery"><div class="gallery-main" id="gMain" style="background:${c.color}">
+        <div class="gallery"><div class="gallery-main ${photos.length ? 'zoomable' : ''}" id="gMain" style="background:${c.color}" ${photos.length ? 'onclick="App.openLightbox()"' : ''}>
           ${photos.length ? `<img id="gMainImg" src="${esc(photos[0])}" alt="${esc(p.title)}">` : icon(p.icon || c.icon)}
           <div class="tl" style="position:absolute;top:14px;left:14px;display:flex;gap:6px">${p.ad ? `<span class="badge badge-accent">${icon('zap')} Unggulan</span>` : ''}${statusBadge(p.status)}</div>
           <span class="badge" style="position:absolute;bottom:14px;left:14px;background:rgba(255,255,255,.9)">${icon('camera')} Foto asli penjual</span>
+          ${photos.length ? `<span class="gallery-zoom-hint">${icon('zoom-in')} Perbesar</span>` : ''}
         </div>
-        <div class="gallery-thumbs">${photos.map((url, i) => `<div class="${i === 0 ? 'active' : ''}" onclick="App.pickPhoto(this,'${esc(url)}')"><img src="${esc(url)}" alt="Foto ${i + 1}"></div>`).join('')}</div></div>
+        <div class="gallery-thumbs">${photos.map((url, i) => `<div class="${i === 0 ? 'active' : ''}" onclick="App.pickPhoto(this,'${esc(url)}',${i})"><img src="${esc(url)}" alt="Foto ${i + 1}"></div>`).join('')}</div></div>
 
         <div class="card mt-3 detail-specs">
           <div class="card-title">${icon('file-text')} Detail barang</div>
@@ -709,6 +837,26 @@ async function renderDetail(parts) {
     ${reviews.length ? `<div class="card mt-4"><div class="row between"><div class="card-title">${icon('message-square-quote')} Ulasan untuk penjual</div>${s.reviews > reviews.length ? `<a href="#/toko/${esc(s.id)}" class="small" style="color:var(--primary);font-weight:600">Lihat semua (${s.reviews})</a>` : ''}</div>
       ${reviews.map((r) => `<div class="review"><div class="row between"><strong>${esc(r.from)}</strong><span class="small muted">${esc(r.date)}</span></div><div class="row wrap mt-1" style="gap:8px">${stars(r.rating)}${r.productTitle ? `<span class="small muted">· Membeli: ${esc(r.productTitle)}</span>` : ''}</div><p class="mt-1">${esc(r.text)}</p></div>`).join('')}
     </div>` : ''}
+
+    <div class="card mt-4 stack" id="productQaCard">
+      <div class="row between"><div class="card-title">${icon('messages-square')} Diskusi &amp; Tanya Penjual (${comments.length})</div></div>
+      ${comments.length
+        ? `<div class="stack" id="commentList" style="gap:10px">${comments.map((cm) => `
+          <div class="comment-item">
+            <div class="row between wrap">
+              <div class="row" style="gap:6px"><strong>${esc(cm.authorName)}</strong>${cm.isSeller ? `<span class="badge badge-accent">Penjual</span>` : `<span class="small muted">${esc(cm.authorProdi)}</span>`}</div>
+              <span class="small muted">${esc(cm.time)}</span>
+            </div>
+            <p class="mt-1">${esc(cm.body)}</p>
+          </div>`).join('')}</div>`
+        : `<p class="muted small">Belum ada pertanyaan. Tanya kondisi barang, kelengkapan, atau jadwal COD langsung di sini.</p>`}
+      ${state.user
+        ? `<form class="stack" style="gap:10px" onsubmit="App.submitComment(event,'${esc(p.id)}')">
+            <div class="field"><textarea class="textarea" name="body" minlength="2" maxlength="500" required placeholder="${mine ? 'Balas pertanyaan calon pembeli di sini…' : 'Tanya penjual soal minus, kelengkapan, atau lokasi COD…'}"></textarea></div>
+            <div><button class="btn btn-primary btn-sm" type="submit">${icon('send')} Kirim ${mine ? 'balasan' : 'pertanyaan'}</button></div>
+          </form>`
+        : `<div class="row"><a class="btn btn-sm btn-primary" href="#/login">${icon('log-in')} Masuk untuk bertanya</a></div>`}
+    </div>
 
     ${similar.length ? `<section class="mt-4"><div class="section-head"><div><span class="eyebrow" style="color:var(--ai)">${icon('sparkles')} Rekomendasi AI</span><h2 class="mt-1">Barang sejenis</h2></div></div>
       <div class="product-grid">${similar.map(productCard).join('')}</div></section>` : ''}
@@ -852,10 +1000,21 @@ async function renderProfile() {
         <div class="field"><label>Email kampus</label><input class="input" value="${esc(u.email)}" disabled /></div>
         <div class="field"><label>NIM</label><input class="input" name="nim" value="${esc(u.nim || '')}" /></div>
         <div class="field"><label>Program studi</label><input class="input" name="prodi" value="${esc(u.prodi || '')}" /></div>
+        <div class="field"><label>Angkatan</label><select class="select" name="angkatan">${ANGKATAN_YEARS.map((y) => `<option value="${y}" ${Number(u.angkatan) === y ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
         <div class="field"><label>No. WhatsApp</label><div class="input-group"><span>+62</span><input name="wa" value="${esc(u.wa || '')}" /></div></div>
         <div class="field"><label>Meeting point favorit</label><select class="select" name="mp">${MEETING_POINTS.map((m) => `<option ${u.mp === m ? 'selected' : ''}>${m}</option>`).join('')}</select></div>
       </div>
       <div><button class="btn btn-primary" type="submit">Simpan perubahan</button></div>
+    </form>
+    <form class="card stack" onsubmit="App.changePassword(event)">
+      <div class="card-title">${icon('lock')} Ubah Kata Sandi</div>
+      <div class="form-grid">
+        ${pwFieldHtml({ name: 'currentPassword', label: 'Kata sandi saat ini', autocomplete: 'current-password', required: true })}
+        ${pwFieldHtml({ name: 'newPassword', label: 'Kata sandi baru', placeholder: 'Minimal 8 karakter', autocomplete: 'new-password', minlength: 8, required: true })}
+      </div>
+      ${pwFieldHtml({ name: 'confirmPassword', label: 'Konfirmasi kata sandi baru', placeholder: 'Ulangi kata sandi baru', autocomplete: 'new-password', minlength: 8, required: true })}
+      <p class="hint" id="pwChangeErr" style="color:var(--danger)"></p>
+      <div><button class="btn btn-primary" type="submit">${icon('key-round')} Perbarui kata sandi</button></div>
     </form>`;
   return isSeller() ? sellerShell('profil', content) : buyerShell('profil', content);
 }
@@ -1124,7 +1283,7 @@ function renderSellForm(editProduct) {
           <div class="card-title">${icon('map-pin')} Serah terima</div>
           <div class="form-grid">
             <div class="field"><label>Meeting point *</label><select class="select" name="mp"><option value="">Pilih titik temu</option>${MEETING_POINTS.map((m) => `<option ${(editProduct?.mp || state.user.mp) === m ? 'selected' : ''}>${m}</option>`).join('')}</select></div>
-            <div class="field"><label>Kontak WhatsApp</label><div class="input-group"><span>+62</span><input name="wa" value="${esc(state.user.wa || '')}" placeholder="81234567890" /></div></div>
+            <div class="field"><label>Kontak WhatsApp *</label><div class="input-group"><span>+62</span><input name="wa" value="${esc(state.user.wa || '')}" placeholder="81234567890" /></div><span class="hint">Wajib diisi untuk koordinasi COD dengan pembeli.</span></div>
           </div>
         </div>
       </div>
@@ -1262,6 +1421,28 @@ const App = {
   setLoginRole(r) { state.ui.loginRole = r; render(); },
   setRegRole(r) { state.ui.regRole = r; render(); },
 
+  togglePw(btn) {
+    const input = btn.parentElement?.querySelector('input');
+    if (!input) return;
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    btn.innerHTML = icon(show ? 'eye-off' : 'eye');
+    refreshIcons();
+  },
+
+  async startSelling(btn) {
+    return withBusy(btn, 'Mengalihkan…', async () => {
+      try {
+        const { user } = await Api.switchRole('seller');
+        state.user = user;
+        toast('Beralih ke mode Penjual', 'store');
+        go('/seller/jual');
+      } catch (ex) {
+        toast(ex.message, 'alert-circle');
+      }
+    });
+  },
+
   async login(e) {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.target));
@@ -1272,30 +1453,34 @@ const App = {
       return;
     }
     if (!d.password) { err.textContent = 'Kata sandi wajib diisi.'; err.style.color = 'var(--danger)'; return; }
-    try {
-      const { token, user } = await Api.login({ email: d.email.trim(), password: d.password, role: state.ui.loginRole });
-      Api.setToken(token);
-      state.user = user;
-      await refreshCounters();
-      toast(user.isAdmin ? 'Masuk sebagai Admin Moderasi' : `Masuk sebagai ${user.role === 'seller' ? 'Penjual' : 'Pembeli'}`);
-      go(user.isAdmin ? '/admin' : (user.role === 'seller' ? '/seller' : '/'));
-    } catch (ex) {
-      err.textContent = ex.message;
-      err.style.color = 'var(--danger)';
-    }
+    return withBusy(e, 'Memeriksa…', async () => {
+      try {
+        const { token, user } = await Api.login({ email: d.email.trim(), password: d.password, role: state.ui.loginRole });
+        Api.setToken(token);
+        state.user = user;
+        await refreshCounters();
+        toast(user.isAdmin ? 'Masuk sebagai Admin Moderasi' : `Masuk sebagai ${user.role === 'seller' ? 'Penjual' : 'Pembeli'}`);
+        go(user.isAdmin ? '/admin' : (user.role === 'seller' ? '/seller' : '/'));
+      } catch (ex) {
+        err.textContent = ex.message;
+        err.style.color = 'var(--danger)';
+      }
+    });
   },
 
-  async demo(role) {
-    try {
-      const { token, user } = await Api.demo(role);
-      Api.setToken(token);
-      state.user = user;
-      await refreshCounters();
-      toast(role === 'admin' ? 'Masuk sebagai Admin (Demo)' : `Masuk sebagai ${user.role === 'seller' ? 'Penjual' : 'Pembeli'} (Demo)`);
-      go(role === 'admin' ? '/admin' : (user.role === 'seller' ? '/seller' : '/'));
-    } catch (ex) {
-      toast(ex.message, 'alert-circle');
-    }
+  async demo(role, btn) {
+    return withBusy(btn, 'Memasukkan…', async () => {
+      try {
+        const { token, user } = await Api.demo(role);
+        Api.setToken(token);
+        state.user = user;
+        await refreshCounters();
+        toast(role === 'admin' ? 'Masuk sebagai Admin (Demo)' : `Masuk sebagai ${user.role === 'seller' ? 'Penjual' : 'Pembeli'} (Demo)`);
+        go(role === 'admin' ? '/admin' : (user.role === 'seller' ? '/seller' : '/'));
+      } catch (ex) {
+        toast(ex.message, 'alert-circle');
+      }
+    });
   },
 
   logout() {
@@ -1333,33 +1518,37 @@ const App = {
     e.preventDefault();
     const email = new FormData(e.target).get('email').trim();
     const err = $('#forgotErr');
-    try {
-      const res = await Api.forgotPassword(email);
-      openModal(`<div class="modal-head"><h3>Buat kata sandi baru</h3><button type="button" class="icon-btn" onclick="App.close()">${icon('x')}</button></div>
-        <form class="stack" onsubmit="App.submitResetPassword(event, '${esc(email)}')">
-          <p class="muted small">Masukkan 6 digit kode OTP yang dikirim ke <strong>${esc(email)}</strong> dan kata sandi baru Anda.</p>
-          ${res.devOtp ? `<div class="notice notice-green small">${icon('terminal')} Mode lokal: OTP reset adalah <strong>${esc(res.devOtp)}</strong></div>` : ''}
-          <div class="field"><label>Kode OTP (6 digit)</label><input class="input" name="code" inputmode="numeric" maxlength="6" required placeholder="123456" /></div>
-          <div class="field"><label>Kata sandi baru</label><input class="input" name="newPassword" type="password" minlength="8" required placeholder="Minimal 8 karakter" /></div>
-          <p class="hint" id="resetErr" style="color:var(--danger)"></p>
-          <button class="btn btn-primary" type="submit">Simpan kata sandi baru</button>
-        </form>`);
-    } catch (ex) {
-      err.textContent = ex.message;
-    }
+    return withBusy(e, 'Mengirim OTP…', async () => {
+      try {
+        const res = await Api.forgotPassword(email);
+        openModal(`<div class="modal-head"><h3>Buat kata sandi baru</h3><button type="button" class="icon-btn" onclick="App.close()">${icon('x')}</button></div>
+          <form class="stack" onsubmit="App.submitResetPassword(event, '${esc(email)}')">
+            <p class="muted small">Masukkan 6 digit kode OTP yang dikirim ke <strong>${esc(email)}</strong> dan kata sandi baru Anda.</p>
+            ${res.devOtp ? `<div class="notice notice-green small">${icon('terminal')} Mode lokal: OTP reset adalah <strong>${esc(res.devOtp)}</strong></div>` : ''}
+            <div class="field"><label>Kode OTP (6 digit)</label><input class="input" name="code" inputmode="numeric" maxlength="6" required placeholder="123456" /></div>
+            ${pwFieldHtml({ name: 'newPassword', label: 'Kata sandi baru', placeholder: 'Minimal 8 karakter', autocomplete: 'new-password', minlength: 8, required: true })}
+            <p class="hint" id="resetErr" style="color:var(--danger)"></p>
+            <button class="btn btn-primary" type="submit">Simpan kata sandi baru</button>
+          </form>`);
+      } catch (ex) {
+        err.textContent = ex.message;
+      }
+    });
   },
 
   async submitResetPassword(e, email) {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.target));
     const err = $('#resetErr');
-    try {
-      const res = await Api.resetPassword({ email, code: d.code, newPassword: d.newPassword });
-      closeModal();
-      toast(res.message);
-    } catch (ex) {
-      err.textContent = ex.message;
-    }
+    return withBusy(e, 'Menyimpan…', async () => {
+      try {
+        const res = await Api.resetPassword({ email, code: d.code, newPassword: d.newPassword });
+        closeModal();
+        toast(res.message);
+      } catch (ex) {
+        err.textContent = ex.message;
+      }
+    });
   },
 
   async register(e) {
@@ -1372,20 +1561,48 @@ const App = {
     if (!d.agree) return (err.textContent = 'Centang persetujuan syarat & ketentuan.');
 
     err.textContent = '';
-    try {
-      const res = await Api.register({ ...d, role: state.ui.regRole });
-      state.ui.regData = { ...d, email: res.email };
-      state.ui.devOtpHint = res.devOtp || '';
-      state.ui.regStep = 2;
-      render();
-    } catch (ex) {
-      err.textContent = ex.message;
-    }
+    return withBusy(e, 'Mengirim OTP…', async () => {
+      try {
+        const res = await Api.register({ ...d, role: state.ui.regRole });
+        state.ui.regData = { ...d, email: res.email };
+        state.ui.devOtpHint = res.devOtp || '';
+        state.ui.regStep = 2;
+        savePendingOtp();
+        render();
+      } catch (ex) {
+        err.textContent = ex.message;
+      }
+    });
   },
 
   otpNext(el) {
     el.value = el.value.replace(/\D/g, '');
     if (el.value && el.nextElementSibling) el.nextElementSibling.focus();
+  },
+
+  otpKey(e, el) {
+    if (e.key === 'Backspace' && !el.value && el.previousElementSibling) {
+      el.previousElementSibling.focus();
+    } else if (e.key === 'ArrowLeft' && el.previousElementSibling) {
+      e.preventDefault();
+      el.previousElementSibling.focus();
+    } else if (e.key === 'ArrowRight' && el.nextElementSibling) {
+      e.preventDefault();
+      el.nextElementSibling.focus();
+    }
+  },
+
+  otpPaste(e) {
+    const pasted = (e.clipboardData || window.clipboardData)?.getData('text') || '';
+    const digits = pasted.replace(/\D/g, '').slice(0, 6);
+    if (!digits) return;
+    e.preventDefault();
+    const inputs = [...e.target.closest('.otp').querySelectorAll('input')];
+    digits.split('').forEach((ch, idx) => {
+      if (inputs[idx]) inputs[idx].value = ch;
+    });
+    const focusIdx = Math.min(digits.length, inputs.length - 1);
+    inputs[focusIdx]?.focus();
   },
 
   async verifyOtp(e) {
@@ -1396,32 +1613,45 @@ const App = {
       if (err) err.textContent = 'Masukkan 6 digit kode OTP.';
       return toast('Masukkan 6 digit kode', 'alert-circle');
     }
-    try {
-      const { token, user } = await Api.verifyOtp({ email: state.ui.regData.email, code });
-      Api.setToken(token);
-      state.user = user;
-      state.ui.regStep = 1;
-      state.ui.devOtpHint = '';
-      await refreshCounters();
-      toast('Akun terverifikasi! +25 poin bonus pendaftaran', 'party-popper');
-      go(user.role === 'seller' ? '/seller' : '/');
-    } catch (ex) {
-      if (err) err.textContent = ex.message;
-      toast(ex.message, 'alert-circle');
-    }
+    return withBusy(e, 'Memverifikasi…', async () => {
+      try {
+        const { token, user } = await Api.verifyOtp({ email: state.ui.regData.email, code });
+        Api.setToken(token);
+        state.user = user;
+        state.ui.regStep = 1;
+        state.ui.regData = null;
+        state.ui.devOtpHint = '';
+        clearPendingOtp();
+        await refreshCounters();
+        toast('Akun terverifikasi! +25 poin bonus pendaftaran', 'party-popper');
+        go(user.role === 'seller' ? '/seller' : '/');
+      } catch (ex) {
+        if (err) err.textContent = ex.message;
+        toast(ex.message, 'alert-circle');
+      }
+    });
   },
 
-  regBack() { state.ui.regStep = 1; state.ui.devOtpHint = ''; render(); },
+  regBack() {
+    state.ui.regStep = 1;
+    state.ui.regData = null;
+    state.ui.devOtpHint = '';
+    clearPendingOtp();
+    render();
+  },
 
-  async resendRegOtp() {
-    try {
-      const res = await Api.resendOtp({ email: state.ui.regData?.email, purpose: 'register' });
-      state.ui.devOtpHint = res.devOtp || '';
-      toast('Kode OTP baru telah dikirim', 'mail');
-      render();
-    } catch (ex) {
-      toast(ex.message, 'alert-circle');
-    }
+  async resendRegOtp(btn) {
+    return withBusy(btn, 'Mengirim…', async () => {
+      try {
+        const res = await Api.resendOtp({ email: state.ui.regData?.email, purpose: 'register' });
+        state.ui.devOtpHint = res.devOtp || '';
+        savePendingOtp();
+        toast('Kode OTP baru telah dikirim', 'mail');
+        render();
+      } catch (ex) {
+        toast(ex.message, 'alert-circle');
+      }
+    });
   },
 
   async toggleWish(e, id) {
@@ -1482,14 +1712,16 @@ const App = {
   async submitReportModeration(e, id, action) {
     e.preventDefault();
     const adminNote = new FormData(e.target).get('adminNote') || '';
-    try {
-      await Api.resolveAdminReport(id, { action, adminNote });
-      closeModal();
-      toast(action === 'takedown' ? 'Iklan diturunkan' : 'Laporan ditolak', 'shield-check');
-      render();
-    } catch (ex) {
-      toast(ex.message, 'alert-circle');
-    }
+    return withBusy(e, 'Memproses…', async () => {
+      try {
+        await Api.resolveAdminReport(id, { action, adminNote });
+        closeModal();
+        toast(action === 'takedown' ? 'Iklan diturunkan' : 'Laporan ditolak', 'shield-check');
+        render();
+      } catch (ex) {
+        toast(ex.message, 'alert-circle');
+      }
+    });
   },
 
   openTicketReply(id, ticketNo) {
@@ -1506,29 +1738,111 @@ const App = {
   async submitTicketReply(e, id) {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.target));
-    try {
-      await Api.replyAdminTicket(id, d);
-      closeModal();
-      toast('Tanggapan tiket tersimpan', 'check-circle-2');
-      render();
-    } catch (ex) {
-      toast(ex.message, 'alert-circle');
-    }
+    return withBusy(e, 'Mengirim…', async () => {
+      try {
+        await Api.replyAdminTicket(id, d);
+        closeModal();
+        toast('Tanggapan tiket tersimpan', 'check-circle-2');
+        render();
+      } catch (ex) {
+        toast(ex.message, 'alert-circle');
+      }
+    });
   },
 
   resetFilters() { go('/katalog'); },
   toggleFilters() { state.ui.filtersOpen = !state.ui.filtersOpen; $('#filters')?.classList.toggle('open'); },
 
-  pickPhoto(el, url) {
+  pickPhoto(el, url, idx = 0) {
     el.parentElement.querySelectorAll('div').forEach((d) => d.classList.remove('active'));
     el.classList.add('active');
+    state.ui.lightboxIdx = idx;
     const img = $('#gMainImg');
     if (img) img.src = url;
   },
 
+  openLightbox(startIdx = state.ui.lightboxIdx) {
+    const photos = state.ui.lightboxPhotos || [];
+    if (!photos.length) return;
+    let lb = $('#lightbox');
+    if (!lb) {
+      lb = document.createElement('div');
+      lb.id = 'lightbox';
+      lb.className = 'lightbox';
+      lb.hidden = true;
+      lb.addEventListener('click', (ev) => {
+        if (ev.target.id === 'lightbox') App.closeLightbox();
+      });
+      document.body.appendChild(lb);
+    }
+    const idx = ((startIdx % photos.length) + photos.length) % photos.length;
+    state.ui.lightboxIdx = idx;
+    lb.innerHTML = `
+      <button type="button" class="lightbox-btn lightbox-close" onclick="App.closeLightbox()" aria-label="Tutup pratinjau">${icon('x')} Tutup</button>
+      <div class="lightbox-inner">
+        <img class="lightbox-img" src="${esc(photos[idx])}" alt="Pratinjau foto ${idx + 1}" />
+        <div class="lightbox-bar">
+          ${photos.length > 1 ? `<button type="button" class="lightbox-btn" onclick="App.stepLightbox(-1)">${icon('chevron-left')} Sebelumnya</button>` : ''}
+          <span>Foto ${idx + 1} / ${photos.length}</span>
+          ${photos.length > 1 ? `<button type="button" class="lightbox-btn" onclick="App.stepLightbox(1)">Berikutnya ${icon('chevron-right')}</button>` : ''}
+        </div>
+      </div>`;
+    lb.hidden = false;
+    refreshIcons();
+  },
+
+  stepLightbox(delta) {
+    App.openLightbox((state.ui.lightboxIdx || 0) + delta);
+  },
+
+  closeLightbox() {
+    const lb = $('#lightbox');
+    if (lb) lb.hidden = true;
+  },
+
+  async submitComment(e, productId) {
+    e.preventDefault();
+    const form = e.target;
+    const body = String(new FormData(form).get('body') || '').trim();
+    if (body.length < 2) return toast('Pertanyaan minimal 2 karakter', 'alert-circle');
+    return withBusy(e, 'Mengirim…', async () => {
+      try {
+        await Api.addProductComment(productId, { body });
+        toast('Diskusi ditambahkan', 'message-circle');
+        render();
+      } catch (ex) {
+        toast(ex.message, 'alert-circle');
+      }
+    });
+  },
+
+  async switchToBuyerAndCod(id, btn) {
+    return withBusy(btn, 'Beralih mode…', async () => {
+      try {
+        const { user } = await Api.switchRole('buyer');
+        state.user = user;
+        closeModal();
+        toast('Beralih ke mode Pembeli', 'repeat');
+        await render();
+        App.requestCod(id);
+      } catch (ex) {
+        toast(ex.message, 'alert-circle');
+      }
+    });
+  },
+
   async requestCod(id) {
     if (!state.user) return go('/login');
-    if (isSeller()) return toast('Beralih ke mode Pembeli untuk mengajukan COD', 'repeat');
+    if (isSeller()) {
+      return openModal(`<div class="modal-head"><h3>Beralih ke mode Pembeli?</h3><button type="button" class="icon-btn" onclick="App.close()">${icon('x')}</button></div>
+        <div class="stack">
+          <p class="muted">Anda saat ini berada di mode Penjual. Beralih ke mode Pembeli dalam satu klik untuk melanjutkan pengajuan COD.</p>
+          <div class="row">
+            <button type="button" class="btn btn-block" onclick="App.close()">Batal</button>
+            <button type="button" class="btn btn-primary btn-block" onclick="App.switchToBuyerAndCod('${esc(id)}', this)">${icon('repeat')} Beralih &amp; Ajukan COD</button>
+          </div>
+        </div>`);
+    }
 
     const [{ product: p }, ptsRes] = await Promise.all([
       Api.getProduct(id, { track: false }),
@@ -1578,14 +1892,16 @@ const App = {
   async submitCod(e, productId) {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.target));
-    try {
-      await Api.createOrder({ productId, mp: d.mp, date: d.date, hour: d.hour, note: d.note, voucherCode: d.voucherCode || undefined });
-      closeModal();
-      toast('Permintaan COD terkirim ke penjual');
-      go('/pesanan');
-    } catch (ex) {
-      toast(ex.message, 'alert-circle');
-    }
+    return withBusy(e, 'Mengirim…', async () => {
+      try {
+        await Api.createOrder({ productId, mp: d.mp, date: d.date, hour: d.hour, note: d.note, voucherCode: d.voucherCode || undefined });
+        closeModal();
+        toast('Permintaan COD terkirim ke penjual');
+        go('/pesanan');
+      } catch (ex) {
+        toast(ex.message, 'alert-circle');
+      }
+    });
   },
 
   chat(id) {
@@ -1637,24 +1953,28 @@ const App = {
   async submitReport(e, productId) {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.target));
-    try {
-      await Api.reportProduct(productId, { reason: d.reason, detail: d.detail });
-      closeModal();
-      toast('Laporan diterima. Admin meninjau maks. 1×24 jam', 'shield-check');
-    } catch (ex) {
-      toast(ex.message, 'alert-circle');
-    }
+    return withBusy(e, 'Mengirim…', async () => {
+      try {
+        await Api.reportProduct(productId, { reason: d.reason, detail: d.detail });
+        closeModal();
+        toast('Laporan diterima. Admin meninjau maks. 1×24 jam', 'shield-check');
+      } catch (ex) {
+        toast(ex.message, 'alert-circle');
+      }
+    });
   },
 
   async finishOrder(id) {
-    try {
-      const res = await Api.updateOrderStatus(id, 'Selesai');
-      state.user.points = res.buyerPoints;
-      toast(`Transaksi selesai · +${res.earnedPoints} poin`, 'gift');
-      render();
-    } catch (ex) {
-      toast(ex.message, 'alert-circle');
-    }
+    return withBusy(null, 'Menyelesaikan…', async () => {
+      try {
+        const res = await Api.updateOrderStatus(id, 'Selesai');
+        state.user.points = res.buyerPoints;
+        toast(`Transaksi selesai · +${res.earnedPoints} poin`, 'gift');
+        render();
+      } catch (ex) {
+        toast(ex.message, 'alert-circle');
+      }
+    });
   },
 
   cancelOrder(id, asSeller = false) {
@@ -1674,14 +1994,16 @@ const App = {
   async doCancel(e, id) {
     e.preventDefault();
     const reason = new FormData(e.target).get('reason') || '';
-    try {
-      await Api.updateOrderStatus(id, 'Dibatalkan', { cancelReason: reason });
-      closeModal();
-      toast('Pesanan dibatalkan', 'x-circle');
-      render();
-    } catch (ex) {
-      toast(ex.message, 'alert-circle');
-    }
+    return withBusy(e, 'Membatalkan…', async () => {
+      try {
+        await Api.updateOrderStatus(id, 'Dibatalkan', { cancelReason: reason });
+        closeModal();
+        toast('Pesanan dibatalkan', 'x-circle');
+        render();
+      } catch (ex) {
+        toast(ex.message, 'alert-circle');
+      }
+    });
   },
 
   sellerFinishOrder(id) {
@@ -1700,15 +2022,17 @@ const App = {
     e.preventDefault();
     const handoverCode = String(new FormData(e.target).get('handoverCode') || '').trim();
     const err = $('#pinErr');
-    try {
-      await Api.updateOrderStatus(id, 'Selesai', { handoverCode });
-      closeModal();
-      toast('Transaksi COD selesai 🎉', 'check-circle-2');
-      render();
-    } catch (ex) {
-      if (err) err.textContent = ex.message;
-      toast(ex.message, 'alert-circle');
-    }
+    return withBusy(e, 'Memeriksa PIN…', async () => {
+      try {
+        await Api.updateOrderStatus(id, 'Selesai', { handoverCode });
+        closeModal();
+        toast('Transaksi COD selesai 🎉', 'check-circle-2');
+        render();
+      } catch (ex) {
+        if (err) err.textContent = ex.message;
+        toast(ex.message, 'alert-circle');
+      }
+    });
   },
 
   reviewOrder(id) {
@@ -1736,42 +2060,78 @@ const App = {
   async submitReview(e, id) {
     e.preventDefault();
     const text = new FormData(e.target).get('text').trim();
-    try {
-      const res = await Api.reviewOrder(id, { rating: state.ui.reviewStars, text });
-      state.user.points = res.points;
-      closeModal();
-      toast('Terima kasih! Ulasan terkirim · +5 poin', 'star');
-      render();
-    } catch (ex) {
-      const err = $('#revErr');
-      if (err) err.textContent = ex.message;
-    }
+    return withBusy(e, 'Mengirim…', async () => {
+      try {
+        const res = await Api.reviewOrder(id, { rating: state.ui.reviewStars, text });
+        state.user.points = res.points;
+        closeModal();
+        toast('Terima kasih! Ulasan terkirim · +5 poin', 'star');
+        render();
+      } catch (ex) {
+        const err = $('#revErr');
+        if (err) err.textContent = ex.message;
+      }
+    });
   },
 
   async redeem(cost, value) {
-    try {
-      const { voucher, balance } = await Api.redeemPoints(cost);
-      state.user.points = balance;
-      openModal(`<div class="modal-head"><h3>Voucher berhasil ditukar 🎉</h3><button type="button" class="icon-btn" onclick="App.close()">${icon('x')}</button></div>
-        <div class="stack" style="text-align:center"><p class="muted">Pilih kode ini saat mengajukan COD. Diskon ${rp(value)} ditanggung Prelove Campus.</p>
-        <div style="font-size:28px;font-weight:800;letter-spacing:.12em;border:2px dashed var(--primary);border-radius:12px;padding:14px;color:var(--primary)">${esc(voucher.code)}</div>
-        <button type="button" class="btn btn-primary" onclick="App.close()">Oke</button></div>`);
-      render();
-    } catch (ex) {
-      toast(ex.message, 'alert-circle');
-    }
+    return withBusy(null, 'Menukar…', async () => {
+      try {
+        const { voucher, balance } = await Api.redeemPoints(cost);
+        state.user.points = balance;
+        openModal(`<div class="modal-head"><h3>Voucher berhasil ditukar 🎉</h3><button type="button" class="icon-btn" onclick="App.close()">${icon('x')}</button></div>
+          <div class="stack" style="text-align:center"><p class="muted">Pilih kode ini saat mengajukan COD. Diskon ${rp(value)} ditanggung Prelove Campus.</p>
+          <div style="font-size:28px;font-weight:800;letter-spacing:.12em;border:2px dashed var(--primary);border-radius:12px;padding:14px;color:var(--primary)">${esc(voucher.code)}</div>
+          <button type="button" class="btn btn-primary" onclick="App.close()">Oke</button></div>`);
+        render();
+      } catch (ex) {
+        toast(ex.message, 'alert-circle');
+      }
+    });
   },
 
   async saveProfile(e) {
     e.preventDefault();
-    try {
-      const { user } = await Api.saveProfile(Object.fromEntries(new FormData(e.target)));
-      state.user = user;
-      toast('Profil disimpan');
-      render();
-    } catch (ex) {
-      toast(ex.message, 'alert-circle');
+    return withBusy(e, 'Menyimpan…', async () => {
+      try {
+        const { user } = await Api.saveProfile(Object.fromEntries(new FormData(e.target)));
+        state.user = user;
+        toast('Profil disimpan');
+        render();
+      } catch (ex) {
+        toast(ex.message, 'alert-circle');
+      }
+    });
+  },
+
+  async changePassword(e) {
+    e.preventDefault();
+    const form = e.target;
+    const d = Object.fromEntries(new FormData(form));
+    const err = $('#pwChangeErr');
+    if (!d.currentPassword || !d.newPassword) {
+      if (err) err.textContent = 'Lengkapi kata sandi saat ini dan kata sandi baru.';
+      return;
     }
+    if (d.newPassword.length < 8) {
+      if (err) err.textContent = 'Kata sandi baru minimal 8 karakter.';
+      return;
+    }
+    if (d.newPassword !== d.confirmPassword) {
+      if (err) err.textContent = 'Konfirmasi kata sandi baru tidak cocok.';
+      return;
+    }
+    if (err) err.textContent = '';
+    return withBusy(e, 'Memperbarui…', async () => {
+      try {
+        const res = await Api.changePassword({ currentPassword: d.currentPassword, newPassword: d.newPassword });
+        form.reset();
+        toast(res.message || 'Kata sandi berhasil diperbarui', 'shield-check');
+      } catch (ex) {
+        if (err) err.textContent = ex.message;
+        toast(ex.message, 'alert-circle');
+      }
+    });
   },
 
   pickChip(el) {
@@ -1800,22 +2160,33 @@ const App = {
     fd.append('desc', desc);
     if (form.proof?.files?.[0]) fd.append('proof', form.proof.files[0]);
 
-    try {
-      const { ticket } = await Api.createTicket(fd);
-      toast(`Tiket #${ticket.ticketNo} dibuat. Admin merespons maks. 1×24 jam`, 'ticket');
-      render();
-    } catch (ex) {
-      err.textContent = ex.message;
-    }
+    return withBusy(e, 'Mengirim…', async () => {
+      try {
+        const { ticket } = await Api.createTicket(fd);
+        toast(`Tiket #${ticket.ticketNo} dibuat. Admin merespons maks. 1×24 jam`, 'ticket');
+        render();
+      } catch (ex) {
+        err.textContent = ex.message;
+      }
+    });
   },
 
   async notifications() {
     try {
       const { notifications } = await Api.getNotifications();
       openModal(`<div class="modal-head"><h3>Notifikasi</h3><button type="button" class="icon-btn" onclick="App.close()">${icon('x')}</button></div>
+        <div class="stack" style="gap:8px">
         ${notifications.length
-          ? notifications.map((n) => `<div class="row review" style="align-items:flex-start"><span class="ic-circle" style="background:var(--surface-2)">${icon(n.icon || 'bell')}</span><div><div>${esc(n.message)}</div><div class="small muted">${esc(n.timeLabel)}</div></div></div>`).join('')
-          : '<p class="muted">Belum ada notifikasi.</p>'}`);
+          ? notifications.map((n) => {
+              const inner = `<span class="ic-circle" style="background:var(--surface-2)">${icon(n.icon || 'bell')}</span>
+                <div style="flex:1;min-width:0"><div>${esc(n.message)}</div><div class="small muted">${esc(n.timeLabel)}</div></div>
+                ${n.link ? icon('chevron-right') : ''}`;
+              return n.link
+                ? `<a class="notif-item ${n.read ? '' : 'unread'}" href="${esc(n.link)}" onclick="App.close()">${inner}</a>`
+                : `<div class="notif-item ${n.read ? '' : 'unread'}">${inner}</div>`;
+            }).join('')
+          : '<p class="muted">Belum ada notifikasi.</p>'}
+        </div>`);
       if (state.unreadNotifs > 0) {
         state.unreadNotifs = 0;
         await Api.markNotificationsRead().catch(() => {});
@@ -1829,13 +2200,15 @@ const App = {
 
   // ---- seller ----
   async codAction(id, status) {
-    try {
-      await Api.updateOrderStatus(id, status);
-      toast({ Dijadwalkan: 'COD diterima & dijadwalkan', Ditolak: 'Permintaan ditolak', Selesai: 'Transaksi selesai 🎉' }[status], status === 'Ditolak' ? 'x-circle' : 'check-circle-2');
-      render();
-    } catch (ex) {
-      toast(ex.message, 'alert-circle');
-    }
+    return withBusy(null, 'Memproses…', async () => {
+      try {
+        await Api.updateOrderStatus(id, status);
+        toast({ Dijadwalkan: 'COD diterima & dijadwalkan', Ditolak: 'Permintaan ditolak', Selesai: 'Transaksi selesai 🎉' }[status], status === 'Ditolak' ? 'x-circle' : 'check-circle-2');
+        render();
+      } catch (ex) {
+        toast(ex.message, 'alert-circle');
+      }
+    });
   },
 
   codReschedule(id) {
@@ -1861,24 +2234,28 @@ const App = {
   async submitReschedule(e, id) {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.target));
-    try {
-      await Api.rescheduleOrder(id, d);
-      closeModal();
-      toast('Usulan jadwal COD baru dikirim', 'send');
-      render();
-    } catch (ex) {
-      toast(ex.message, 'alert-circle');
-    }
+    return withBusy(e, 'Mengirim…', async () => {
+      try {
+        await Api.rescheduleOrder(id, d);
+        closeModal();
+        toast('Usulan jadwal COD baru dikirim', 'send');
+        render();
+      } catch (ex) {
+        toast(ex.message, 'alert-circle');
+      }
+    });
   },
 
   async confirmSchedule(id) {
-    try {
-      await Api.confirmOrderSchedule(id);
-      toast('Jadwal COD baru disetujui', 'check-circle-2');
-      render();
-    } catch (ex) {
-      toast(ex.message, 'alert-circle');
-    }
+    return withBusy(null, 'Menyetujui…', async () => {
+      try {
+        await Api.confirmOrderSchedule(id);
+        toast('Jadwal COD baru disetujui', 'check-circle-2');
+        render();
+      } catch (ex) {
+        toast(ex.message, 'alert-circle');
+      }
+    });
   },
 
   async setStatus(id, status) {
@@ -1899,14 +2276,16 @@ const App = {
   },
 
   async doDelete(id) {
-    try {
-      await Api.deleteProduct(id);
-      closeModal();
-      toast('Listing dihapus', 'trash-2');
-      render();
-    } catch (ex) {
-      toast(ex.message, 'alert-circle');
-    }
+    return withBusy(null, 'Menghapus…', async () => {
+      try {
+        await Api.deleteProduct(id);
+        closeModal();
+        toast('Listing dihapus', 'trash-2');
+        render();
+      } catch (ex) {
+        toast(ex.message, 'alert-circle');
+      }
+    });
   },
 
   addPhotos(input) {
@@ -2008,6 +2387,10 @@ const App = {
     if (!d.defects) missing.push('kekurangan');
     if (!d.mp) missing.push('meeting point');
     if (!d.price) missing.push('harga jual');
+    if (!editId) {
+      const waDigits = String(d.wa || '').replace(/\D/g, '');
+      if (waDigits.length < 8) missing.push('nomor WhatsApp aktif');
+    }
     if (missing.length) return (err.textContent = 'Lengkapi: ' + missing.join(', ') + '.');
 
     if (editId) {
@@ -2021,34 +2404,35 @@ const App = {
       fd.append('existingPhotos', JSON.stringify(state.ui.existingPhotos));
       state.ui.photoFiles.forEach((pf) => fd.append('photos', pf.file));
 
-      try {
-        await Api.updateProduct(editId, fd);
-        state.ui.photoFiles.forEach((pf) => URL.revokeObjectURL(pf.previewUrl));
-        state.ui.photoFiles = [];
-        state.ui.existingPhotos = [];
-        state.ui.editingId = null;
-        state.ui.editingOrigPrice = 0;
-        state.ui.sellCond = '';
-        state.ui.aiResult = null;
-        toast('Perubahan listing disimpan');
-        go('/seller/listing');
-      } catch (ex) {
-        if (ex.status === 402 && ex.data?.topUpRequired) {
-          state.ui.pendingEditFd = { id: editId, fd };
-          App.openPaymentModal({
-            title: 'Bayar selisih biaya listing',
-            itemTitle: `${d.title} (kenaikan harga)`,
-            price: d.price,
-            fee: ex.data.topUpFee,
-            rate: ex.data.newRate,
-            confirmFn: 'App.confirmEditTopUp()',
-            btnText: `Bayar ${rp(ex.data.topUpFee)} & Simpan`,
-          });
-          return;
+      return withBusy(e, 'Menyimpan…', async () => {
+        try {
+          await Api.updateProduct(editId, fd);
+          state.ui.photoFiles.forEach((pf) => URL.revokeObjectURL(pf.previewUrl));
+          state.ui.photoFiles = [];
+          state.ui.existingPhotos = [];
+          state.ui.editingId = null;
+          state.ui.editingOrigPrice = 0;
+          state.ui.sellCond = '';
+          state.ui.aiResult = null;
+          toast('Perubahan listing disimpan');
+          go('/seller/listing');
+        } catch (ex) {
+          if (ex.status === 402 && ex.data?.topUpRequired) {
+            state.ui.pendingEditFd = { id: editId, fd };
+            App.openPaymentModal({
+              title: 'Bayar selisih biaya listing',
+              itemTitle: `${d.title} (kenaikan harga)`,
+              price: d.price,
+              fee: ex.data.topUpFee,
+              rate: ex.data.newRate,
+              confirmFn: 'App.confirmEditTopUp()',
+              btnText: `Bayar ${rp(ex.data.topUpFee)} & Simpan`,
+            });
+            return;
+          }
+          err.textContent = ex.message;
         }
-        err.textContent = ex.message;
-      }
-      return;
+      });
     }
 
     if (!d.honest) return (err.textContent = 'Centang pernyataan kesesuaian foto & kondisi.');
@@ -2108,24 +2492,26 @@ const App = {
     const paymentMethod = payEl ? payEl.value : 'QRIS';
     pending.fd.set('paymentMethod', paymentMethod);
 
-    try {
-      const res = await Api.updateProduct(pending.id, pending.fd);
-      state.ui.photoFiles.forEach((pf) => URL.revokeObjectURL(pf.previewUrl));
-      state.ui.photoFiles = [];
-      state.ui.existingPhotos = [];
-      state.ui.editingId = null;
-      state.ui.editingOrigPrice = 0;
-      state.ui.sellCond = '';
-      state.ui.aiResult = null;
-      state.ui.pendingEditFd = null;
-      closeModal();
-      const ref = res.topUpPayment?.paymentRef ? ` (${res.topUpPayment.paymentRef})` : '';
-      toast(`Pembayaran selisih berhasil${ref} & listing diperbarui`);
-      go('/seller/listing');
-    } catch (ex) {
-      closeModal();
-      toast(ex.message, 'alert-circle');
-    }
+    return withBusy(null, 'Memproses pembayaran…', async () => {
+      try {
+        const res = await Api.updateProduct(pending.id, pending.fd);
+        state.ui.photoFiles.forEach((pf) => URL.revokeObjectURL(pf.previewUrl));
+        state.ui.photoFiles = [];
+        state.ui.existingPhotos = [];
+        state.ui.editingId = null;
+        state.ui.editingOrigPrice = 0;
+        state.ui.sellCond = '';
+        state.ui.aiResult = null;
+        state.ui.pendingEditFd = null;
+        closeModal();
+        const ref = res.topUpPayment?.paymentRef ? ` (${res.topUpPayment.paymentRef})` : '';
+        toast(`Pembayaran selisih berhasil${ref} & listing diperbarui`);
+        go('/seller/listing');
+      } catch (ex) {
+        closeModal();
+        toast(ex.message, 'alert-circle');
+      }
+    });
   },
 
   async publishListing() {
@@ -2142,23 +2528,26 @@ const App = {
     }).forEach(([k, v]) => fd.append(k, String(v)));
     state.ui.photoFiles.forEach((pf) => fd.append('photos', pf.file));
 
-    try {
-      await Api.createProduct(fd);
-      state.ui.photoFiles.forEach((pf) => URL.revokeObjectURL(pf.previewUrl));
-      state.ui.photoFiles = [];
-      state.ui.existingPhotos = [];
-      state.ui.sellCond = '';
-      state.ui.aiResult = null;
-      state.ui.pendingListing = null;
-      closeModal();
-      toast('Barang berhasil ditayangkan! 🎉');
-      go('/seller/listing');
-    } catch (ex) {
-      closeModal();
-      const err = $('#sellErr');
-      if (err) err.textContent = ex.message;
-      toast(ex.message, 'alert-circle');
-    }
+    return withBusy(null, 'Menayangkan…', async () => {
+      try {
+        await Api.createProduct(fd);
+        if (state.user && d.wa) state.user.wa = String(d.wa).replace(/\D/g, '').replace(/^0/, '');
+        state.ui.photoFiles.forEach((pf) => URL.revokeObjectURL(pf.previewUrl));
+        state.ui.photoFiles = [];
+        state.ui.existingPhotos = [];
+        state.ui.sellCond = '';
+        state.ui.aiResult = null;
+        state.ui.pendingListing = null;
+        closeModal();
+        toast('Barang berhasil ditayangkan! 🎉');
+        go('/seller/listing');
+      } catch (ex) {
+        closeModal();
+        const err = $('#sellErr');
+        if (err) err.textContent = ex.message;
+        toast(ex.message, 'alert-circle');
+      }
+    });
   },
 
   scrollTo(id) {
@@ -2178,5 +2567,13 @@ document.addEventListener('click', (e) => {
   if (dd && !dd.hidden && !e.target.closest('.user-menu')) dd.hidden = true;
 });
 $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') closeModal(); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
+document.addEventListener('keydown', (e) => {
+  const lb = $('#lightbox');
+  if (lb && !lb.hidden) {
+    if (e.key === 'Escape') { App.closeLightbox(); return; }
+    if (e.key === 'ArrowLeft') { App.stepLightbox(-1); return; }
+    if (e.key === 'ArrowRight') { App.stepLightbox(1); return; }
+  }
+  if (e.key === 'Escape') closeModal();
+});
 render();

@@ -28,10 +28,24 @@ Marketplace barang preloved khusus mahasiswa Telkom University. Versi ini adalah
    - Transaksi **Selesai** otomatis mengubah stok barang menjadi `Terjual` dan menambah poin loyalitas pembeli.
    - Ulasan pembeli tersimpan ke database, memperbarui rating & distribusi bintang penjual secara dinamis, dan memberi +5 poin.
    - Penukaran poin menghasilkan **Voucher aktif** yang tersimpan dan bisa dipilih langsung saat mengajukan COD.
-5. **Pengaduan, Laporan Iklan, WhatsApp Nyata, & Perbaikan UI/Keamanan**
-   - Pusat pengaduan menyimpan tiket + lampiran bukti gambar (`uploads/tickets/`); laporan iklan tersimpan di tabel `reports`.
-   - Tombol WhatsApp membuka tautan `https://wa.me/62...` dengan pesan otomatis (nomor WA hanya dibuka untuk pengguna login).
-   - Perbaikan bug UI: navigasi tablet (`641px–1100px`) kini menampilkan bottom nav, email panjang tidak overflow di dropdown, guard diskon negatif di detail produk, dan sanitasi XSS di `toast()`.
+5. **Keamanan Produksi, Validasi Ketat, & Siap Render.com (Tahap 1)**
+   - Rate limiter terstruktur (`auth`, `OTP`, `login`, write APIs), header keamanan HTTP/CSP (`server/middleware/security.js`), dan guard secret JWT produksi.
+   - Verifikasi magic bytes foto yang diunggah (PNG/JPEG/WebP), ukuran ketat, serta pembersihan file gagal.
+   - Blueprint siap deploy ke **Render.com** via `render.yaml` & `.env.example` dengan persistent disk untuk SQLite & `uploads/`.
+6. **Integritas Transaksi COD & Pembayaran Listing (Tahap 2)**
+   - Soft-delete produk agar riwayat pesanan tetap aman, snapshot `agreed_price`, pembatalan berserta alasan, dan PIN serah terima COD 4 digit (`handover_code`).
+   - Penolakan otomatis permintaan COD kompetitor saat salah satu diterima, jadwal ulang 2 arah (`confirm-schedule`), serta top-up selisih biaya listing (`402 topUpRequired`) saat harga dinaikkan.
+7. **Performa Query, Pencarian Cerdas, & Panel Admin Moderasi (Tahap 3)**
+   - Batch SQL hydration (`hydrateProducts`), 11 indeks database, paginasi katalog (`limit`/`page`/`hasMore`), parser titik harga & guard rentang terbalik, deduplikasi view 15 menit, auto-expire voucher, dan panel **Admin Moderasi** (`#/admin`).
+8. **Poles UX User Awam & Keandalan Frontend (Tahap 4)**
+   - Statistik nyata beranda (`GET /api/stats`), Hero card dapat diklik, lightbox galeri foto penuh (`Escape`/panah), dan kolom **Diskusi & Tanya Penjual** (`POST /api/products/:id/comments`).
+   - Eye-toggle kata sandi, **Ubah Kata Sandi** di profil (`POST /api/auth/change-password`), opsi angkatan `2018–2026`, paste OTP 6 digit + persistensi `sessionStorage`, lonceng notifikasi mobile dengan deep-link, WA wajib saat jual barang, serta guard anti-double-submit (`withBusy`).
+
+---
+
+## Deploy ke Render.com
+
+Proyek ini menyertakan `render.yaml` siap pakai (1 service Web Node.js + Persistent Disk 1 GB pada `/opt/render/project/src/persistent` untuk `DB_PATH` dan `UPLOADS_DIR`, plus variabel rahasia `JWT_SECRET` ter-generate otomatis).
 
 ---
 
@@ -48,7 +62,7 @@ npm start
 Buka **http://localhost:5173** di browser.  
 Database SQLite (`./data/prelove.db`) akan dibuat dan di-seed otomatis saat server pertama kali dijalankan.
 
-### Menjalankan Tes End-to-End
+### Menjalankan Tes End-to-End (5 Suite)
 
 ```bash
 npm test
@@ -57,6 +71,7 @@ npm test
 ### Akun Demo (hasil seed)
 - **Pembeli Demo**: `raditya@student.telkomuniversity.ac.id` / `password123` (atau klik **Demo Pembeli** di `#/login`)
 - **Penjual Demo**: `alifmaulana@student.telkomuniversity.ac.id` / `password123` (atau klik **Demo Penjual** di `#/login`)
+- **Admin Moderasi Demo**: `admin@telkomuniversity.ac.id` / `admin12345` (atau klik **Demo Admin Moderasi** di `#/login`)
 
 ---
 
@@ -64,12 +79,13 @@ npm test
 
 | Modul | Endpoint | Keterangan |
 |---|---|---|
-| Auth | `POST /api/auth/register`, `verify-otp`, `resend-otp`, `login`, `demo`, `forgot-password`, `reset-password` | Autentikasi JWT, OTP 6 digit, & reset sandi |
+| Auth & Stats | `GET /api/stats`, `POST /api/auth/register`, `verify-otp`, `resend-otp`, `login`, `demo`, `forgot-password`, `reset-password`, `change-password` | Statistik pasar nyata, JWT, OTP 6 digit, reset & ubah sandi |
 | Profil | `GET /api/auth/me`, `PATCH /api/auth/role`, `PATCH /api/auth/profile` | Sesi, ganti mode Pembeli/Penjual, edit profil |
-| Produk | `GET /api/products`, `GET /api/products/:id`, `POST /api/products`, `PUT /api/products/:id`, `PATCH /api/products/:id/status`, `DELETE /api/products/:id`, `POST /api/products/:id/report` | Katalog, detail, multi-foto upload, edit, hapus, lapor |
+| Produk & Q&A | `GET /api/products`, `GET/POST/PUT/PATCH/DELETE /api/products/*`, `POST /api/products/:id/report`, `POST /api/products/:id/comments` | Katalog terpaginasi, detail, upload foto, edit, hapus, lapor, diskusi |
 | AI Partner | `POST /api/ai/estimate` | Estimasi harga wajar dari data pasar SQLite |
-| Toko & Seller | `GET /api/sellers/:id`, `GET /api/seller/dashboard`, `GET /api/seller/listings` | Profil toko publik & statistik seller dinamis |
-| Order COD | `POST /api/orders`, `GET /api/orders/buyer`, `GET /api/orders/seller`, `PATCH /api/orders/:id/status`, `PATCH /api/orders/:id/reschedule`, `POST /api/orders/:id/review` | Siklus lengkap COD & ulasan |
+| Toko & Seller | `GET /api/sellers/:id`, `GET /api/seller/dashboard`, `GET /api/seller/listings`, `GET /api/seller/payments` | Profil toko publik, statistik seller, & riwayat biaya listing |
+| Order COD | `POST /api/orders`, `GET /api/orders/buyer`, `GET /api/orders/seller`, `PATCH /api/orders/:id/status`, `PATCH /api/orders/:id/reschedule`, `POST /api/orders/:id/confirm-schedule`, `POST /api/orders/:id/review` | Siklus lengkap COD, PIN serah terima, reschedule 2 arah, & ulasan |
+| Admin | `GET /api/admin/overview`, `PATCH /api/admin/reports/:id`, `PATCH /api/admin/tickets/:id` | Panel moderasi laporan & tanggapan tiket pengaduan |
 | Wishlist | `GET /api/wishlist`, `POST /api/wishlist/:productId`, `DELETE /api/wishlist/:productId` | Wishlist per pengguna |
-| Poin & Voucher | `GET /api/points`, `POST /api/points/redeem` | Saldo, riwayat poin, & voucher COD |
+| Poin & Voucher | `GET /api/points`, `POST /api/points/redeem` | Saldo, riwayat poin, & voucher COD (auto-expire) |
 | Tiket & Notif | `GET /api/tickets`, `POST /api/tickets`, `GET /api/notifications`, `PATCH /api/notifications/read` | Pengaduan dengan lampiran & notifikasi real-time DB |

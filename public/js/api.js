@@ -92,7 +92,10 @@ const Api = {
   getNotifications: () => Api.request('/notifications'),
   markNotificationsRead: () => Api.request('/notifications/read', { method: 'PATCH' }),
 
-  // Admin
+  // Admin & Stats
+  getStats: () => Api.request('/stats'),
+  changePassword: (body) => Api.request('/auth/change-password', { method: 'POST', body }),
+  addProductComment: (id, body) => Api.request('/products/' + encodeURIComponent(id) + '/comments', { method: 'POST', body }),
   getAdminOverview: () => Api.request('/admin/overview'),
   resolveAdminReport: (id, body) => Api.request('/admin/reports/' + encodeURIComponent(id), { method: 'PATCH', body }),
   replyAdminTicket: (id, body) => Api.request('/admin/tickets/' + encodeURIComponent(id), { method: 'PATCH', body }),
