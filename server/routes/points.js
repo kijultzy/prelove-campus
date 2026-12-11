@@ -11,6 +11,12 @@ function createPointsRouter(db, { requireAuth }) {
   const router = express.Router();
 
   router.get('/', requireAuth, (req, res) => {
+    const nowIso = new Date().toISOString();
+    db.prepare(`
+      UPDATE vouchers SET status = 'Kedaluwarsa'
+      WHERE user_id = ? AND status = 'Aktif' AND expires_at < ?
+    `).run(req.user.id, nowIso);
+
     const user = db.prepare('SELECT points FROM users WHERE id = ?').get(req.user.id);
     const history = db.prepare(`
       SELECT id, title, delta, created_at

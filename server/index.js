@@ -17,6 +17,7 @@ const { createWishlistRouter } = require('./routes/wishlist');
 const { createPointsRouter } = require('./routes/points');
 const { createTicketsRouter } = require('./routes/tickets');
 const { createNotificationsRouter } = require('./routes/notifications');
+const { createAdminRouter } = require('./routes/admin');
 
 function createApp(options = {}) {
   assertJwtSecretConfig();
@@ -92,6 +93,7 @@ function createApp(options = {}) {
     uploadTicketProof,
   }));
   app.use('/api/notifications', createNotificationsRouter(db, authMw));
+  app.use('/api/admin', createAdminRouter(db, authMw));
 
   app.use('/uploads', uploadsSecurityHeaders, express.static(uploadsDir));
   app.use(express.static(path.join(ROOT_DIR, 'public')));

@@ -9,11 +9,13 @@ function createTicketsRouter(db, { requireAuth, uploadTicketProof }) {
 
   router.get('/', requireAuth, (req, res) => {
     const rows = db.prepare(`
-      SELECT id, ticket_no AS ticketNo, type, ref_title AS refTitle, desc, proof_url AS proofUrl, status, created_at
+      SELECT id, ticket_no AS ticketNo, type, ref_title AS refTitle, desc, proof_url AS proofUrl, status,
+             admin_reply AS adminReply, resolved_at AS resolvedAt, created_at
       FROM tickets WHERE user_id = ?
       ORDER BY created_at DESC
     `).all(req.user.id).map((t) => ({
       ...t,
+      adminReply: t.adminReply || '',
       date: new Date(t.created_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }),
     }));
     res.json({ tickets: rows });

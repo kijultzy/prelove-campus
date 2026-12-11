@@ -52,7 +52,7 @@ const Api = {
 
   // Products & AI
   listProducts: (qs = '') => Api.request('/products' + (qs ? '?' + qs : '')),
-  getProduct: (id) => Api.request('/products/' + encodeURIComponent(id)),
+  getProduct: (id, { track = true } = {}) => Api.request('/products/' + encodeURIComponent(id) + (track ? '' : '?track=0')),
   createProduct: (formData) => Api.request('/products', { method: 'POST', body: formData }),
   updateProduct: (id, formData) => Api.request('/products/' + encodeURIComponent(id), { method: 'PUT', body: formData }),
   updateProductStatus: (id, status) => Api.request('/products/' + encodeURIComponent(id) + '/status', { method: 'PATCH', body: { status } }),
@@ -91,4 +91,9 @@ const Api = {
   // Notifications
   getNotifications: () => Api.request('/notifications'),
   markNotificationsRead: () => Api.request('/notifications/read', { method: 'PATCH' }),
+
+  // Admin
+  getAdminOverview: () => Api.request('/admin/overview'),
+  resolveAdminReport: (id, body) => Api.request('/admin/reports/' + encodeURIComponent(id), { method: 'PATCH', body }),
+  replyAdminTicket: (id, body) => Api.request('/admin/tickets/' + encodeURIComponent(id), { method: 'PATCH', body }),
 };

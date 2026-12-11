@@ -5,9 +5,26 @@ function hoursAgo(h) {
   return new Date(Date.now() - h * 3600 * 1000).toISOString();
 }
 
+function ensureAdminSeeded(db) {
+  const adminEmail = 'admin@telkomuniversity.ac.id';
+  const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(adminEmail);
+  if (existing) {
+    db.prepare('UPDATE users SET is_admin = 1 WHERE id = ?').run(existing.id);
+    return;
+  }
+  const adminHash = bcrypt.hashSync('admin12345', 10);
+  db.prepare(`
+    INSERT INTO users (id, name, email, password_hash, nim, prodi, angkatan, wa, mp, role, points, is_verified, is_admin, joined_label, response_time, created_at)
+    VALUES ('u_admin', 'Admin Prelove Campus', ?, ?, '1000000001', 'Kemahasiswaan & Moderasi', 2026, '81100007711', 'Gedung Kuliah Umum (GKU)', 'buyer', 0, 1, 1, 'Jan 2026', '± 5 menit', ?)
+  `).run(adminEmail, adminHash, hoursAgo(24 * 360));
+}
+
 function seedIfEmpty(db) {
   const row = db.prepare('SELECT COUNT(*) AS cnt FROM users').get();
-  if (row.cnt > 0) return false;
+  if (row.cnt > 0) {
+    ensureAdminSeeded(db);
+    return false;
+  }
 
   const passwordHash = bcrypt.hashSync('password123', 10);
 
@@ -134,6 +151,7 @@ function seedIfEmpty(db) {
     throw err;
   }
 
+  ensureAdminSeeded(db);
   return true;
 }
 

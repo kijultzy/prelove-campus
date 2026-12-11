@@ -4,9 +4,11 @@ const { getSellerInsights } = require('../services/ai');
 
 function getReviewsAndDistribution(db, sellerId) {
   const rows = db.prepare(`
-    SELECT id, reviewer_name AS "from", rating, text, created_at
-    FROM reviews WHERE seller_id = ?
-    ORDER BY created_at DESC
+    SELECT r.id, r.reviewer_name AS "from", r.rating, r.text, r.created_at, p.title AS product_title
+    FROM reviews r
+    LEFT JOIN products p ON p.id = r.product_id
+    WHERE r.seller_id = ?
+    ORDER BY r.created_at DESC
   `).all(sellerId);
 
   const counts = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
@@ -15,7 +17,11 @@ function getReviewsAndDistribution(db, sellerId) {
   }
 
   const list = rows.map((r) => ({
-    ...r,
+    id: r.id,
+    from: r.from,
+    rating: r.rating,
+    text: r.text,
+    productTitle: r.product_title || null,
     date: new Date(r.created_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }),
   }));
 

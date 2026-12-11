@@ -32,6 +32,7 @@ function sanitizeUser(u) {
     role: u.role,
     points: u.points ?? 0,
     isVerified: Boolean(u.is_verified),
+    isAdmin: Boolean(u.is_admin),
     joined: u.joined_label || 'Baru',
     response: u.response_time || '± 15 menit',
   };
@@ -76,7 +77,14 @@ function createAuthMiddleware(db) {
     next();
   }
 
-  return { requireAuth, optionalAuth };
+  function requireAdmin(req, res, next) {
+    if (!req.user || !req.user.is_admin) {
+      return res.status(403).json({ error: 'Akses khusus administrator Prelove Campus.' });
+    }
+    next();
+  }
+
+  return { requireAuth, optionalAuth, requireAdmin };
 }
 
 module.exports = {

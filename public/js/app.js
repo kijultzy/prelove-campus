@@ -24,6 +24,7 @@ const state = {
   },
   booted: false,
   renderSeq: 0,
+  lastRouteKey: null,
 };
 
 const viewCache = {
@@ -52,6 +53,7 @@ function statusBadge(status) {
     'Menunggu': 'badge-warn', 'Menunggu konfirmasi': 'badge-warn', 'Dijadwalkan': 'badge-ai',
     'Selesai': 'badge-green', 'Dibatalkan': 'badge-danger', 'Ditolak': 'badge-danger',
     'Diproses': 'badge-ai', 'Aktif': 'badge-green', 'Direservasi': 'badge-warn', 'Terpakai': 'badge-danger',
+    'Kedaluwarsa': 'badge-warn', 'Ditindak': 'badge-green', 'Ditinjau': 'badge-warn',
   };
   return `<span class="badge ${map[status] || ''}">${esc(status)}</span>`;
 }
@@ -163,6 +165,7 @@ async function resolveRoute(parts, query) {
   if (root === 'profil') return guardView(null, renderProfile);
   if (root === 'pengaduan') return guardView(null, renderComplaint);
   if (root === 'seller') return guardView('seller', () => renderSellerRoute(parts, query));
+  if (root === 'admin') return guardView(null, () => renderAdmin(query));
   return renderNotFound();
 }
 
@@ -198,6 +201,10 @@ async function render() {
     </div></div>`;
   }
 
+  const routeKey = parts.join('/');
+  const routeChanged = state.lastRouteKey !== routeKey;
+  state.lastRouteKey = routeKey;
+
   if (seq !== state.renderSeq) return;
   $('#topbar').innerHTML = renderTopbar(parts);
   $('#app').innerHTML = html;
@@ -205,7 +212,7 @@ async function render() {
   $('#footer').hidden = isAuth;
   $('#bottomNav').innerHTML = renderBottomNav(parts);
   refreshIcons();
-  window.scrollTo(0, 0);
+  if (routeChanged) window.scrollTo(0, 0);
   afterRender(parts);
 }
 
@@ -266,6 +273,7 @@ function renderTopbar(parts) {
            </div>
            <button type="button" class="dd-item" onclick="App.switchRole('${isSeller() ? 'buyer' : 'seller'}')">${icon('repeat')} Beralih ke mode ${isSeller() ? 'Pembeli' : 'Penjual'}</button>
            <a href="#/profil">${icon('user')} Profil Saya</a>
+           ${u.isAdmin ? `<a href="#/admin">${icon('shield')} Panel Admin</a>` : ''}
            ${isSeller() ? `<a href="#/toko/${esc(u.id)}">${icon('store')} Lihat Toko Saya</a>` : `<a href="#/poin">${icon('gift')} Poin Loyalitas</a>`}
            <a href="#/pengaduan">${icon('life-buoy')} Pusat Pengaduan</a>
            <button type="button" class="dd-item btn-danger" onclick="App.logout()">${icon('log-out')} Keluar</button>
@@ -478,6 +486,7 @@ function renderLogin(parts, query) {
       <button class="btn btn-primary btn-lg btn-block" type="submit">Masuk sebagai ${state.ui.loginRole === 'seller' ? 'Penjual' : 'Pembeli'}</button>
       <div class="divider">atau coba cepat (akun demo)</div>
       <div class="row"><button type="button" class="btn btn-block" onclick="App.demo('buyer')">${icon('shopping-bag')} Demo Pembeli</button><button type="button" class="btn btn-block" onclick="App.demo('seller')">${icon('store')} Demo Penjual</button></div>
+      <div class="row"><button type="button" class="btn btn-sm btn-block" onclick="App.demo('admin')">${icon('shield')} Demo Admin Moderasi</button></div>
       <p class="small muted" style="text-align:center">Belum punya akun? <a href="#/daftar" style="color:var(--primary);font-weight:700">Daftar sekarang</a></p>
     </form></div>
   </div>`;
@@ -527,13 +536,18 @@ function renderRegister(parts, query) {
 
 /* ================= Halaman: Katalog ================= */
 async function renderCatalog(parts, query) {
-  const { products: list } = await Api.listProducts(query.toString());
+  const apiParams = new URLSearchParams(query.toString());
+  const page = Math.max(1, parseInt(apiParams.get('page'), 10) || 1);
+  apiParams.set('page', String(page));
+  apiParams.set('limit', '12');
+
+  const { products: list, total, totalPages, priceRangeInvalid } = await Api.listProducts(apiParams.toString());
   const q = query.get('q') || '';
   const cat = query.get('cat') || '';
   const conds = query.getAll('cond');
   const mp = query.get('mp') || '';
-  const min = Number(query.get('min')) || 0;
-  const max = Number(query.get('max')) || 0;
+  const min = Number(String(query.get('min') || '').replace(/\D/g, '')) || 0;
+  const max = Number(String(query.get('max') || '').replace(/\D/g, '')) || 0;
   const sort = query.get('sort') || 'rel';
   const showAll = query.get('all') === '1';
   const fair = query.get('fair') === '1';
@@ -551,7 +565,7 @@ async function renderCatalog(parts, query) {
         </div>
         <div class="filter-group"><h4>Kondisi</h4>${CONDITIONS.map((c) => chk('cond', c, conds.includes(c), c)).join('')}</div>
         <div class="filter-group"><h4>Harga</h4>
-          <div class="price-row"><input class="input" placeholder="Min" inputmode="numeric" value="${min || ''}" onchange="App.setParam('min',this.value)" /><input class="input" placeholder="Maks" inputmode="numeric" value="${max || ''}" onchange="App.setParam('max',this.value)" /></div>
+          <div class="price-row"><input class="input" placeholder="Min" inputmode="numeric" value="${min || ''}" onchange="App.setPriceParam('min',this.value)" /><input class="input" placeholder="Maks" inputmode="numeric" value="${max || ''}" onchange="App.setPriceParam('max',this.value)" /></div>
           <label class="filter-opt mt-1"><input type="checkbox" ${fair ? 'checked' : ''} onchange="App.setParam('fair',this.checked?'1':'')" /> <span class="row" style="gap:5px">${icon('sparkles')} Harga wajar (AI)</span></label>
         </div>
         <div class="filter-group"><h4>Meeting point</h4>
@@ -564,7 +578,7 @@ async function renderCatalog(parts, query) {
       </aside>
       <div>
         <div class="toolbar">
-          <div><h2 style="font-size:22px">${title}</h2><span class="muted small">${list.length} barang ditemukan</span></div>
+          <div><h2 style="font-size:22px">${title}</h2><span class="muted small">${total ?? list.length} barang ditemukan</span></div>
           <div class="row">
             <button type="button" class="btn btn-sm filter-toggle" onclick="App.toggleFilters()">${icon('sliders-horizontal')} Filter</button>
             <select class="select" style="width:auto;padding:8px 12px" onchange="App.setParam('sort',this.value)">
@@ -576,7 +590,16 @@ async function renderCatalog(parts, query) {
           <button type="button" class="chip ${!cat ? 'active' : ''}" onclick="App.setParam('cat','')">Semua</button>
           ${CATEGORIES.map((c) => `<button type="button" class="chip ${cat === c.id ? 'active' : ''}" onclick="App.setParam('cat','${c.id}')">${c.name}</button>`).join('')}
         </div>
-        ${list.length ? `<div class="product-grid">${list.map(productCard).join('')}</div>` : `<div class="card">${emptyState('search-x', 'Barang belum ditemukan', 'Coba kata kunci lain atau longgarkan filter. Barang baru diunggah setiap hari!', '<button type="button" class="btn" onclick="App.resetFilters()">Reset filter</button>')}</div>`}
+        ${priceRangeInvalid
+          ? `<div class="card">${emptyState('alert-circle', 'Rentang harga terbalik', `Harga minimum (${rp(min)}) lebih besar dari maksimum (${rp(max)}).`, `<button type="button" class="btn btn-primary" onclick="App.swapPriceRange(${min},${max})">Tukar Min ↔ Maks</button>`)}</div>`
+          : (list.length
+              ? `<div class="product-grid">${list.map(productCard).join('')}</div>`
+              : `<div class="card">${emptyState('search-x', 'Barang belum ditemukan', 'Coba kata kunci lain atau longgarkan filter. Barang baru diunggah setiap hari!', '<button type="button" class="btn" onclick="App.resetFilters()">Reset filter</button>')}</div>`)}
+        ${totalPages > 1 ? `<div class="row between mt-4">
+          <button type="button" class="btn btn-sm" ${page <= 1 ? 'disabled style="opacity:.5"' : `onclick="App.setParam('page', ${page - 1})"`}>${icon('chevron-left')} Sebelumnya</button>
+          <span class="small muted">Halaman <strong>${page}</strong> dari <strong>${totalPages}</strong></span>
+          <button type="button" class="btn btn-sm" ${page >= totalPages ? 'disabled style="opacity:.5"' : `onclick="App.setParam('page', ${page + 1})"`}>Berikutnya ${icon('chevron-right')}</button>
+        </div>` : ''}
       </div>
     </div>
   </div>`;
@@ -683,8 +706,8 @@ async function renderDetail(parts) {
       </div>
     </div>
 
-    ${reviews.length ? `<div class="card mt-4"><div class="card-title">${icon('message-square-quote')} Ulasan untuk penjual</div>
-      ${reviews.map((r) => `<div class="review"><div class="row between"><strong>${esc(r.from)}</strong><span class="small muted">${esc(r.date)}</span></div><div class="mt-1">${stars(r.rating)}</div><p class="mt-1">${esc(r.text)}</p></div>`).join('')}
+    ${reviews.length ? `<div class="card mt-4"><div class="row between"><div class="card-title">${icon('message-square-quote')} Ulasan untuk penjual</div>${s.reviews > reviews.length ? `<a href="#/toko/${esc(s.id)}" class="small" style="color:var(--primary);font-weight:600">Lihat semua (${s.reviews})</a>` : ''}</div>
+      ${reviews.map((r) => `<div class="review"><div class="row between"><strong>${esc(r.from)}</strong><span class="small muted">${esc(r.date)}</span></div><div class="row wrap mt-1" style="gap:8px">${stars(r.rating)}${r.productTitle ? `<span class="small muted">· Membeli: ${esc(r.productTitle)}</span>` : ''}</div><p class="mt-1">${esc(r.text)}</p></div>`).join('')}
     </div>` : ''}
 
     ${similar.length ? `<section class="mt-4"><div class="section-head"><div><span class="eyebrow" style="color:var(--ai)">${icon('sparkles')} Rekomendasi AI</span><h2 class="mt-1">Barang sejenis</h2></div></div>
@@ -727,7 +750,7 @@ async function renderStore(parts) {
     <div class="section-head mt-4"><h2>Barang dari ${esc(s.name.split(' ')[0])}</h2></div>
     <div class="product-grid">${items.map(productCard).join('') || '<p class="muted">Belum ada barang.</p>'}</div>
     <div class="card mt-4"><div class="card-title">${icon('message-square-quote')} Ulasan (${reviews.length})</div>
-      ${reviews.map((r) => `<div class="review"><div class="row between"><strong>${esc(r.from)}</strong><span class="small muted">${esc(r.date)}</span></div><div class="mt-1">${stars(r.rating)}</div><p class="mt-1">${esc(r.text)}</p></div>`).join('') || '<p class="muted mt-1">Belum ada ulasan.</p>'}
+      ${reviews.map((r) => `<div class="review"><div class="row between"><strong>${esc(r.from)}</strong><span class="small muted">${esc(r.date)}</span></div><div class="row wrap mt-1" style="gap:8px">${stars(r.rating)}${r.productTitle ? `<span class="small muted">· Membeli: ${esc(r.productTitle)}</span>` : ''}</div><p class="mt-1">${esc(r.text)}</p></div>`).join('') || '<p class="muted mt-1">Belum ada ulasan.</p>'}
     </div>
   </div>`;
 }
@@ -856,7 +879,7 @@ async function renderComplaint() {
       <div><button class="btn btn-primary" type="submit">${icon('send')} Kirim pengaduan</button></div>
     </form>
     ${tickets.length ? `<div class="card"><div class="card-title">${icon('ticket')} Tiket saya</div>
-      ${tickets.map((t) => `<div class="review"><div class="row between"><strong>#${esc(t.ticketNo)} · ${esc(t.type)}</strong>${statusBadge(t.status)}</div>${t.refTitle ? `<div class="small muted">Terkait: ${esc(t.refTitle)}</div>` : ''}<p class="small muted mt-1">${esc(t.desc)}</p>${t.proofUrl ? `<div class="mt-1"><a href="${esc(t.proofUrl)}" target="_blank" rel="noopener" class="small" style="color:var(--primary);text-decoration:underline">Lihat lampiran bukti</a></div>` : ''}<p class="small muted mt-1">Dikirim ${esc(t.date)}</p></div>`).join('')}</div>` : ''}`;
+      ${tickets.map((t) => `<div class="review"><div class="row between"><strong>#${esc(t.ticketNo)} · ${esc(t.type)}</strong>${statusBadge(t.status)}</div>${t.refTitle ? `<div class="small muted">Terkait: ${esc(t.refTitle)}</div>` : ''}<p class="small muted mt-1">${esc(t.desc)}</p>${t.proofUrl ? `<div class="mt-1"><a href="${esc(t.proofUrl)}" target="_blank" rel="noopener" class="small" style="color:var(--primary);text-decoration:underline">Lihat lampiran bukti</a></div>` : ''}${t.adminReply ? `<div class="notice notice-green small mt-2">${icon('shield-check')} <div><strong>Tanggapan Admin:</strong> ${esc(t.adminReply)}</div></div>` : ''}<p class="small muted mt-1">Dikirim ${esc(t.date)}</p></div>`).join('')}</div>` : ''}`;
   return isSeller() ? sellerShell('pengaduan', content) : buyerShell('pengaduan', content);
 }
 
@@ -1016,13 +1039,13 @@ async function renderSellerReviews() {
       <div style="text-align:center"><div style="font-size:44px;font-weight:800">${s.rating > 0 ? s.rating.toFixed(1) : 'Baru'}</div>${stars(s.rating, s.reviews)}</div>
       <div style="flex:1;min-width:220px;gap:6px" class="stack">${distribution.map(({ stars: n, count: c }) => `<div class="row small"><span style="width:12px">${n}</span><div style="flex:1;height:8px;background:var(--surface-2);border-radius:99px;overflow:hidden"><span style="display:block;height:100%;width:${(c / total) * 100}%;background:var(--star)"></span></div><span class="muted" style="width:20px">${c}</span></div>`).join('')}</div>
     </div>
-    <div class="card">${reviews.length ? reviews.map((r) => `<div class="review"><div class="row between"><strong>${esc(r.from)}</strong><span class="small muted">${esc(r.date)}</span></div><div class="mt-1">${stars(r.rating)}</div><p class="mt-1">${esc(r.text)}</p></div>`).join('') : '<p class="muted">Belum ada ulasan dari pembeli.</p>'}</div>`);
+    <div class="card">${reviews.length ? reviews.map((r) => `<div class="review"><div class="row between"><strong>${esc(r.from)}</strong><span class="small muted">${esc(r.date)}</span></div><div class="row wrap mt-1" style="gap:8px">${stars(r.rating)}${r.productTitle ? `<span class="small muted">· Barang: ${esc(r.productTitle)}</span>` : ''}</div><p class="mt-1">${esc(r.text)}</p></div>`).join('') : '<p class="muted">Belum ada ulasan dari pembeli.</p>'}</div>`);
 }
 
 async function renderEditListing(productId) {
   let product;
   try {
-    const res = await Api.getProduct(productId);
+    const res = await Api.getProduct(productId, { track: false });
     product = res.product;
   } catch (err) {
     if (err.status === 404) return renderNotFound();
@@ -1127,6 +1150,68 @@ function renderSellForm(editProduct) {
     </form>`);
 }
 
+async function renderAdmin(query) {
+  if (!state.user?.isAdmin) {
+    return `<div class="container page"><div class="card">${emptyState('shield-alert', 'Akses Ditolak', 'Halaman ini hanya dapat diakses oleh administrator Prelove Campus.', '<a class="btn btn-primary" href="#/">Kembali ke Beranda</a>')}</div></div>`;
+  }
+
+  const { stats, reports, tickets } = await Api.getAdminOverview();
+  const tab = query.get('tab') === 'tickets' ? 'tickets' : 'reports';
+
+  return `<div class="container page stack" style="gap:20px">
+    <div class="row between wrap">
+      <div><h2>Panel Moderasi Admin</h2><p class="muted">Pantau laporan iklan, tiket pengaduan mahasiswa, dan kesehatan marketplace.</p></div>
+      <span class="role-pill role-buyer">${icon('shield')} Administrator</span>
+    </div>
+
+    <div class="stat-grid">
+      <div class="stat"><div class="label">${icon('users')} Mahasiswa</div><div class="value">${stats.totalUsers}</div></div>
+      <div class="stat"><div class="label">${icon('package')} Listing Aktif</div><div class="value">${stats.activeProducts}</div></div>
+      <div class="stat"><div class="label">${icon('flag')} Laporan Terbuka</div><div class="value" style="color:${stats.openReports ? 'var(--danger)' : 'inherit'}">${stats.openReports}</div></div>
+      <div class="stat"><div class="label">${icon('life-buoy')} Tiket Terbuka</div><div class="value" style="color:${stats.openTickets ? 'var(--accent)' : 'inherit'}">${stats.openTickets}</div></div>
+    </div>
+
+    <div class="chips">
+      <a class="chip ${tab === 'reports' ? 'active' : ''}" href="#/admin?tab=reports">Laporan Iklan (${reports.length})</a>
+      <a class="chip ${tab === 'tickets' ? 'active' : ''}" href="#/admin?tab=tickets">Tiket Pengaduan (${tickets.length})</a>
+    </div>
+
+    ${tab === 'reports' ? `
+      <div class="card" style="padding:6px 20px">
+        ${reports.length ? reports.map((r) => `
+          <div class="cod-card">
+            <div style="flex:1;min-width:0">
+              <div class="row between wrap"><strong>${esc(r.productTitle)} (${rp(r.productPrice)})</strong>${statusBadge(r.status)}</div>
+              <div class="small muted mt-1">Alasan: <strong style="color:var(--danger)">${esc(r.reason)}</strong> · Pelapor: ${esc(r.reporterName)} · Penjual: ${esc(r.sellerName)}</div>
+              ${r.detail ? `<p class="small mt-1">“${esc(r.detail)}”</p>` : ''}
+              ${r.adminNote ? `<div class="small muted mt-1"><strong>Catatan Admin:</strong> ${esc(r.adminNote)}</div>` : ''}
+              <div class="small muted mt-1">${esc(r.dateLabel)}</div>
+              <div class="row wrap mt-2">
+                ${!r.productDeleted ? `<a class="btn btn-sm" href="#/produk/${esc(r.productId)}">Lihat Iklan</a>` : `<span class="badge badge-danger">Iklan Sudah Diturunkan</span>`}
+                ${r.status === 'Ditinjau' ? `<button type="button" class="btn btn-sm btn-primary" style="background:var(--danger);border-color:var(--danger)" onclick="App.moderateReport('${esc(r.id)}','takedown')">${icon('trash-2')} Turunkan Iklan</button><button type="button" class="btn btn-sm" onclick="App.moderateReport('${esc(r.id)}','dismiss')">Tolak Laporan</button>` : ''}
+              </div>
+            </div>
+          </div>`).join('') : emptyState('shield-check', 'Tidak ada laporan iklan', 'Semua listing saat ini aman.')}
+      </div>` : `
+      <div class="card" style="padding:6px 20px">
+        ${tickets.length ? tickets.map((t) => `
+          <div class="cod-card">
+            <div style="flex:1;min-width:0">
+              <div class="row between wrap"><strong>#${esc(t.ticketNo)} · ${esc(t.type)}</strong>${statusBadge(t.status)}</div>
+              <div class="small muted mt-1">Dari: ${esc(t.userName)} (${esc(t.userEmail)})${t.refTitle ? ` · Terkait: ${esc(t.refTitle)}` : ''}</div>
+              <p class="small mt-1">${esc(t.desc)}</p>
+              ${t.proofUrl ? `<div class="mt-1"><a href="${esc(t.proofUrl)}" target="_blank" rel="noopener" class="small" style="color:var(--primary);text-decoration:underline">Lihat lampiran bukti</a></div>` : ''}
+              ${t.adminReply ? `<div class="notice notice-green small mt-2">${icon('check-circle-2')} <div><strong>Balasan Admin:</strong> ${esc(t.adminReply)}</div></div>` : ''}
+              <div class="small muted mt-1">${esc(t.dateLabel)}</div>
+              <div class="row wrap mt-2">
+                <button type="button" class="btn btn-sm btn-primary" onclick="App.openTicketReply('${esc(t.id)}','${esc(t.ticketNo)}')">${icon('reply')} ${t.adminReply ? 'Ubah Tanggapan' : 'Balas & Tindaklanjuti'}</button>
+              </div>
+            </div>
+          </div>`).join('') : emptyState('inbox', 'Belum ada tiket pengaduan', 'Belum ada keluhan yang dikirim mahasiswa.')}
+      </div>`}
+  </div>`;
+}
+
 function renderNotFound() {
   return `<div class="container page">${emptyState('map', 'Halaman tidak ditemukan', 'Sepertinya tautan ini salah atau barangnya sudah dihapus.', '<a class="btn btn-primary" href="#/">Kembali ke beranda</a>')}</div>`;
 }
@@ -1192,8 +1277,8 @@ const App = {
       Api.setToken(token);
       state.user = user;
       await refreshCounters();
-      toast(`Masuk sebagai ${user.role === 'seller' ? 'Penjual' : 'Pembeli'}`);
-      go(user.role === 'seller' ? '/seller' : '/');
+      toast(user.isAdmin ? 'Masuk sebagai Admin Moderasi' : `Masuk sebagai ${user.role === 'seller' ? 'Penjual' : 'Pembeli'}`);
+      go(user.isAdmin ? '/admin' : (user.role === 'seller' ? '/seller' : '/'));
     } catch (ex) {
       err.textContent = ex.message;
       err.style.color = 'var(--danger)';
@@ -1206,8 +1291,8 @@ const App = {
       Api.setToken(token);
       state.user = user;
       await refreshCounters();
-      toast(`Masuk sebagai ${user.role === 'seller' ? 'Penjual' : 'Pembeli'} (Demo)`);
-      go(user.role === 'seller' ? '/seller' : '/');
+      toast(role === 'admin' ? 'Masuk sebagai Admin (Demo)' : `Masuk sebagai ${user.role === 'seller' ? 'Penjual' : 'Pembeli'} (Demo)`);
+      go(role === 'admin' ? '/admin' : (user.role === 'seller' ? '/seller' : '/'));
     } catch (ex) {
       toast(ex.message, 'alert-circle');
     }
@@ -1357,7 +1442,21 @@ const App = {
   setParam(key, value) {
     const { parts, query } = parseHash();
     if (value) query.set(key, value); else query.delete(key);
+    if (key !== 'page') query.delete('page');
     location.hash = '/' + (parts[0] || 'katalog') + '?' + query.toString();
+  },
+
+  setPriceParam(key, value) {
+    const digits = String(value || '').replace(/\D/g, '');
+    App.setParam(key, digits);
+  },
+
+  swapPriceRange(min, max) {
+    const { query } = parseHash();
+    query.set('min', String(max));
+    query.set('max', String(min));
+    query.delete('page');
+    location.hash = '/katalog?' + query.toString();
   },
 
   setFilter(key, value, checked) {
@@ -1365,8 +1464,56 @@ const App = {
     const vals = query.getAll(key).filter((v) => v !== value);
     if (checked) vals.push(value);
     query.delete(key);
+    query.delete('page');
     vals.forEach((v) => query.append(key, v));
     location.hash = '/katalog?' + query.toString();
+  },
+
+  async moderateReport(id, action) {
+    const label = action === 'takedown' ? 'Turunkan Iklan' : 'Tolak Laporan';
+    openModal(`<div class="modal-head"><h3>${esc(label)}</h3><button type="button" class="icon-btn" onclick="App.close()">${icon('x')}</button></div>
+      <form class="stack" onsubmit="App.submitReportModeration(event,'${esc(id)}','${esc(action)}')">
+        <p class="small muted">${action === 'takedown' ? 'Iklan akan disembunyikan dari katalog dan pesanan COD yang belum selesai akan dibatalkan.' : 'Laporan akan ditandai aman dan ditutup.'}</p>
+        <div class="field"><label>Catatan admin (opsional)</label><textarea class="textarea" name="adminNote" placeholder="Alasan keputusan moderasi…"></textarea></div>
+        <button class="btn btn-primary" type="submit">${esc(label)}</button>
+      </form>`);
+  },
+
+  async submitReportModeration(e, id, action) {
+    e.preventDefault();
+    const adminNote = new FormData(e.target).get('adminNote') || '';
+    try {
+      await Api.resolveAdminReport(id, { action, adminNote });
+      closeModal();
+      toast(action === 'takedown' ? 'Iklan diturunkan' : 'Laporan ditolak', 'shield-check');
+      render();
+    } catch (ex) {
+      toast(ex.message, 'alert-circle');
+    }
+  },
+
+  openTicketReply(id, ticketNo) {
+    openModal(`<div class="modal-head"><h3>Tanggapi Tiket #${esc(ticketNo)}</h3><button type="button" class="icon-btn" onclick="App.close()">${icon('x')}</button></div>
+      <form class="stack" onsubmit="App.submitTicketReply(event,'${esc(id)}')">
+        <div class="field"><label>Status tiket</label>
+          <select class="select" name="status"><option value="Selesai">Selesai</option><option value="Diproses">Diproses</option><option value="Ditolak">Ditolak</option></select>
+        </div>
+        <div class="field"><label>Tanggapan untuk mahasiswa</label><textarea class="textarea" name="adminReply" required minlength="5" placeholder="Tulis penjelasan atau solusi untuk pelapor…"></textarea></div>
+        <button class="btn btn-primary" type="submit">Kirim tanggapan</button>
+      </form>`);
+  },
+
+  async submitTicketReply(e, id) {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(e.target));
+    try {
+      await Api.replyAdminTicket(id, d);
+      closeModal();
+      toast('Tanggapan tiket tersimpan', 'check-circle-2');
+      render();
+    } catch (ex) {
+      toast(ex.message, 'alert-circle');
+    }
   },
 
   resetFilters() { go('/katalog'); },
@@ -1384,7 +1531,7 @@ const App = {
     if (isSeller()) return toast('Beralih ke mode Pembeli untuk mengajukan COD', 'repeat');
 
     const [{ product: p }, ptsRes] = await Promise.all([
-      Api.getProduct(id),
+      Api.getProduct(id, { track: false }),
       Api.getPoints().catch(() => ({ vouchers: [] })),
     ]);
     const activeVouchers = (ptsRes.vouchers || []).filter((v) => v.status === 'Aktif');

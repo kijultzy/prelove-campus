@@ -48,6 +48,7 @@ function initDb(customPath, customUploadsDir) {
       role TEXT NOT NULL DEFAULT 'buyer',
       points INTEGER NOT NULL DEFAULT 0,
       is_verified INTEGER NOT NULL DEFAULT 1,
+      is_admin INTEGER NOT NULL DEFAULT 0,
       joined_label TEXT,
       response_time TEXT DEFAULT '± 15 menit',
       created_at TEXT NOT NULL
@@ -178,6 +179,8 @@ function initDb(customPath, customUploadsDir) {
       desc TEXT NOT NULL,
       proof_url TEXT,
       status TEXT NOT NULL DEFAULT 'Diproses',
+      admin_reply TEXT,
+      resolved_at TEXT,
       created_at TEXT NOT NULL
     );
 
@@ -188,6 +191,8 @@ function initDb(customPath, customUploadsDir) {
       reason TEXT NOT NULL,
       detail TEXT,
       status TEXT NOT NULL DEFAULT 'Ditinjau',
+      admin_note TEXT,
+      resolved_at TEXT,
       created_at TEXT NOT NULL
     );
 
@@ -218,6 +223,11 @@ function initDb(customPath, customUploadsDir) {
   ensureCol('orders', 'reschedule_status', 'TEXT');
   ensureCol('orders', 'cancel_reason', 'TEXT');
   ensureCol('orders', 'handover_code', 'TEXT');
+  ensureCol('users', 'is_admin', 'INTEGER NOT NULL DEFAULT 0');
+  ensureCol('tickets', 'admin_reply', 'TEXT');
+  ensureCol('tickets', 'resolved_at', 'TEXT');
+  ensureCol('reports', 'admin_note', 'TEXT');
+  ensureCol('reports', 'resolved_at', 'TEXT');
 
   db.exec(`
     UPDATE orders
@@ -226,6 +236,18 @@ function initDb(customPath, customUploadsDir) {
     UPDATE orders
     SET handover_code = '4821'
     WHERE status = 'Dijadwalkan' AND handover_code IS NULL;
+
+    CREATE INDEX IF NOT EXISTS idx_products_catalog ON products(is_deleted, status, cat, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_products_seller ON products(seller_id, is_deleted, status);
+    CREATE INDEX IF NOT EXISTS idx_product_photos_pid ON product_photos(product_id, sort_order, id);
+    CREATE INDEX IF NOT EXISTS idx_orders_buyer ON orders(buyer_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_orders_seller ON orders(seller_id, status, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_orders_product ON orders(product_id, status);
+    CREATE INDEX IF NOT EXISTS idx_reviews_seller ON reviews(seller_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, is_read, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_otp_email_purpose ON otp_codes(email, purpose, used, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_tickets_status ON tickets(status, created_at DESC);
   `);
 
   return db;

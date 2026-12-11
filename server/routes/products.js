@@ -55,49 +55,119 @@ function rejectPendingOrdersForProduct(db, productId, title, nowIso) {
   }
 }
 
+function parseRupiahQuery(val) {
+  if (val === undefined || val === null || val === '') return 0;
+  const digits = String(val).replace(/\D/g, '');
+  return digits ? Number(digits) : 0;
+}
+
+const VIEW_TTL_MS = 15 * 60 * 1000;
+
 function createProductsRouter(db, { requireAuth, optionalAuth, uploadProductPhotos, uploadsDir }) {
   const router = express.Router();
+  const recentViews = new Map();
+  const viewCleanup = setInterval(() => {
+    const now = Date.now();
+    for (const [k, exp] of recentViews.entries()) {
+      if (exp <= now) recentViews.delete(k);
+    }
+  }, 5 * 60 * 1000);
+  if (typeof viewCleanup.unref === 'function') viewCleanup.unref();
 
   router.get('/', optionalAuth, (req, res) => {
     const q = String(req.query.q || '').trim().toLowerCase();
     const cat = String(req.query.cat || '').trim();
     const condParam = req.query.cond;
     const conds = Array.isArray(condParam)
-      ? condParam.map(String)
+      ? condParam.map(String).filter(Boolean)
       : (condParam ? [String(condParam)] : []);
     const mp = String(req.query.mp || '').trim();
-    const min = Number(req.query.min) || 0;
-    const max = Number(req.query.max) || 0;
+    const min = parseRupiahQuery(req.query.min);
+    const max = parseRupiahQuery(req.query.max);
     const fair = req.query.fair === '1';
     const showAll = req.query.all === '1';
     const sort = String(req.query.sort || 'rel');
+    const hasPaginationParam = req.query.page !== undefined || req.query.limit !== undefined;
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = hasPaginationParam
+      ? Math.min(48, Math.max(1, parseInt(req.query.limit, 10) || 12))
+      : 50;
 
-    const rows = db.prepare('SELECT * FROM products WHERE is_deleted = 0 ORDER BY created_at DESC').all();
+    if (min > 0 && max > 0 && min > max) {
+      return res.json({
+        products: [],
+        total: 0,
+        page: 1,
+        limit,
+        totalPages: 0,
+        hasMore: false,
+        priceRangeInvalid: true,
+      });
+    }
+
+    const where = ['p.is_deleted = 0'];
+    const params = [];
+
+    if (cat) { where.push('p.cat = ?'); params.push(cat); }
+    if (conds.length) {
+      where.push(`p.cond IN (${conds.map(() => '?').join(',')})`);
+      params.push(...conds);
+    }
+    if (mp) { where.push('p.mp = ?'); params.push(mp); }
+    if (min > 0) { where.push('p.price >= ?'); params.push(min); }
+    if (max > 0) { where.push('p.price <= ?'); params.push(max); }
+    if (!showAll) { where.push("p.status != 'Terjual'"); }
+    if (fair) { where.push('p.price >= p.ai_min AND p.price <= p.ai_max'); }
+
+    const rows = db.prepare(`
+      SELECT p.*
+      FROM products p
+      WHERE ${where.join(' AND ')}
+      ORDER BY p.created_at DESC
+    `).all(...params);
+
     let list = hydrateProducts(db, rows, Boolean(req.user));
 
-    list = list.filter((p) => {
-      const catName = CAT_NAMES[p.cat] || '';
-      if (q && !p.title.toLowerCase().includes(q) && !catName.includes(q)) return false;
-      if (cat && p.cat !== cat) return false;
-      if (conds.length && !conds.includes(p.cond)) return false;
-      if (mp && p.mp !== mp) return false;
-      if (min && p.price < min) return false;
-      if (max && p.price > max) return false;
-      if (!showAll && p.status === 'Terjual') return false;
-      if (fair && (p.price < p.aiMin || p.price > p.aiMax)) return false;
-      return true;
-    });
+    if (q) {
+      const tokens = q.split(/\s+/).filter(Boolean);
+      list = list.filter((p) => {
+        const searchable = [
+          p.title,
+          CAT_NAMES[p.cat] || '',
+          p.defects,
+          p.reason,
+          p.size,
+          p.mp,
+          p.sellerInfo?.name || '',
+          p.sellerInfo?.prodi || '',
+        ].join(' ').toLowerCase();
+        return tokens.every((tok) => searchable.includes(tok));
+      });
+    }
 
     const sorters = {
-      rel: (a, b) => (Number(b.ad) - Number(a.ad)) || (b.sellerInfo.rating - a.sellerInfo.rating),
+      rel: (a, b) => (Number(b.ad) - Number(a.ad)) || ((b.sellerInfo?.rating || 0) - (a.sellerInfo?.rating || 0)),
       new: (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
       low: (a, b) => a.price - b.price,
       high: (a, b) => b.price - a.price,
-      rating: (a, b) => b.sellerInfo.rating - a.sellerInfo.rating,
+      rating: (a, b) => (b.sellerInfo?.rating || 0) - (a.sellerInfo?.rating || 0),
     };
     list.sort(sorters[sort] || sorters.rel);
 
-    res.json({ products: list });
+    const total = list.length;
+    const totalPages = Math.ceil(total / limit);
+    const offset = (page - 1) * limit;
+    const pagedList = list.slice(offset, offset + limit);
+
+    res.json({
+      products: pagedList,
+      total,
+      page,
+      limit,
+      totalPages,
+      hasMore: offset + pagedList.length < total,
+      priceRangeInvalid: false,
+    });
   });
 
   router.get('/:id', optionalAuth, (req, res) => {
@@ -106,17 +176,33 @@ function createProductsRouter(db, { requireAuth, optionalAuth, uploadProductPhot
       return res.status(404).json({ error: 'Barang tidak ditemukan.' });
     }
 
-    db.prepare('UPDATE products SET views = views + 1 WHERE id = ?').run(row.id);
-    row.views = (row.views || 0) + 1;
+    const skipTrack = req.query.track === '0' || (req.user && req.user.id === row.seller_id);
+    if (!skipTrack) {
+      const viewerKey = req.user ? `u:${req.user.id}` : `ip:${req.ip || 'anon'}`;
+      const viewKey = `${viewerKey}:${row.id}`;
+      const now = Date.now();
+      const exp = recentViews.get(viewKey) || 0;
+      if (exp <= now) {
+        recentViews.set(viewKey, now + VIEW_TTL_MS);
+        db.prepare('UPDATE products SET views = views + 1 WHERE id = ?').run(row.id);
+        row.views = (row.views || 0) + 1;
+      }
+    }
 
     const [product] = hydrateProducts(db, [row], Boolean(req.user));
 
     const reviews = db.prepare(`
-      SELECT id, reviewer_name AS "from", rating, text, created_at
-      FROM reviews WHERE seller_id = ?
-      ORDER BY created_at DESC LIMIT 5
+      SELECT r.id, r.reviewer_name AS "from", r.rating, r.text, r.created_at, p.title AS product_title
+      FROM reviews r
+      LEFT JOIN products p ON p.id = r.product_id
+      WHERE r.seller_id = ?
+      ORDER BY r.created_at DESC LIMIT 5
     `).all(row.seller_id).map((r) => ({
-      ...r,
+      id: r.id,
+      from: r.from,
+      rating: r.rating,
+      text: r.text,
+      productTitle: r.product_title || null,
       date: new Date(r.created_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }),
     }));
 
@@ -449,6 +535,16 @@ function createProductsRouter(db, { requireAuth, optionalAuth, uploadProductPhot
   router.post('/:id/report', requireAuth, (req, res) => {
     const existing = db.prepare('SELECT * FROM products WHERE id = ? AND is_deleted = 0').get(req.params.id);
     if (!existing) return res.status(404).json({ error: 'Barang tidak ditemukan.' });
+    if (existing.seller_id === req.user.id) {
+      return res.status(400).json({ error: 'Anda tidak dapat melaporkan listing Anda sendiri.' });
+    }
+
+    const dup = db.prepare(`
+      SELECT id FROM reports WHERE product_id = ? AND reporter_id = ? AND status = 'Ditinjau'
+    `).get(existing.id, req.user.id);
+    if (dup) {
+      return res.status(409).json({ error: 'Anda sudah melaporkan iklan ini dan laporan sedang ditinjau admin.' });
+    }
 
     const reason = String(req.body?.reason || '').trim();
     const detail = String(req.body?.detail || '').trim();

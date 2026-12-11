@@ -290,8 +290,10 @@ function createAuthRouter(db, { requireAuth, limiters = {}, otpCooldownMs = 30_0
       return res.status(403).json({ error: 'Akun demo dinonaktifkan di mode produksi.' });
     }
 
-    const role = req.body?.role === 'seller' ? 'seller' : 'buyer';
-    const userId = role === 'seller' ? 's1' : 'u_raditya';
+    const reqRole = req.body?.role;
+    const isAdminDemo = reqRole === 'admin';
+    const role = reqRole === 'seller' ? 'seller' : 'buyer';
+    const userId = isAdminDemo ? 'u_admin' : (role === 'seller' ? 's1' : 'u_raditya');
     const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
     if (!user) {
       return res.status(404).json({ error: 'Akun demo belum tersedia.' });

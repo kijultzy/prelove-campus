@@ -46,18 +46,84 @@ function getProductPhotos(db, productId) {
   `).all(productId).map((r) => r.url);
 }
 
+function batchFetchPhotos(db, productIds) {
+  const map = new Map();
+  if (!productIds.length) return map;
+  const placeholders = productIds.map(() => '?').join(',');
+  const rows = db.prepare(`
+    SELECT product_id, url FROM product_photos
+    WHERE product_id IN (${placeholders})
+    ORDER BY sort_order ASC, id ASC
+  `).all(...productIds);
+  for (const r of rows) {
+    if (!map.has(r.product_id)) map.set(r.product_id, []);
+    map.get(r.product_id).push(r.url);
+  }
+  return map;
+}
+
+function batchFetchSellers(db, sellerIds, includeWa = false) {
+  const map = new Map();
+  if (!sellerIds.length) return map;
+  const placeholders = sellerIds.map(() => '?').join(',');
+  const rows = db.prepare(`
+    SELECT u.*,
+      COALESCE(rev.cnt, 0) AS rev_cnt,
+      COALESCE(rev.avg_rating, 0) AS avg_rating,
+      COALESCE(prod.sold_cnt, 0) AS sold_cnt,
+      COALESCE(prod.active_cnt, 0) AS active_cnt
+    FROM users u
+    LEFT JOIN (
+      SELECT seller_id, COUNT(*) AS cnt, AVG(rating) AS avg_rating
+      FROM reviews
+      WHERE seller_id IN (${placeholders})
+      GROUP BY seller_id
+    ) rev ON rev.seller_id = u.id
+    LEFT JOIN (
+      SELECT seller_id,
+        SUM(CASE WHEN status = 'Terjual' THEN 1 ELSE 0 END) AS sold_cnt,
+        SUM(CASE WHEN status = 'Tersedia' AND is_deleted = 0 THEN 1 ELSE 0 END) AS active_cnt
+      FROM products
+      WHERE seller_id IN (${placeholders})
+      GROUP BY seller_id
+    ) prod ON prod.seller_id = u.id
+    WHERE u.id IN (${placeholders})
+  `).all(...sellerIds, ...sellerIds, ...sellerIds);
+
+  for (const u of rows) {
+    const rating = u.rev_cnt > 0 ? Math.round(u.avg_rating * 10) / 10 : 0;
+    const summary = {
+      id: u.id,
+      name: u.name,
+      prodi: u.prodi || 'Mahasiswa Telkom University',
+      angkatan: u.angkatan || 2026,
+      joined: u.joined_label || 'Baru',
+      response: u.response_time || '± 15 menit',
+      rating,
+      reviews: u.rev_cnt,
+      sold: u.sold_cnt,
+      activeListings: u.active_cnt,
+    };
+    if (includeWa) summary.wa = u.wa || '';
+    map.set(u.id, summary);
+  }
+  return map;
+}
+
 function hydrateProducts(db, rows, includeWa = false) {
-  const sellerCache = new Map();
+  if (!rows.length) return [];
+  const productIds = rows.map((r) => r.id);
+  const sellerIds = [...new Set(rows.map((r) => r.seller_id))];
+
+  const photoMap = batchFetchPhotos(db, productIds);
+  const sellerMap = batchFetchSellers(db, sellerIds, includeWa);
+
   return rows.map((p) => {
-    if (!sellerCache.has(p.seller_id)) {
-      const u = db.prepare('SELECT * FROM users WHERE id = ?').get(p.seller_id);
-      sellerCache.set(p.seller_id, formatSellerSummary(db, u, includeWa));
-    }
-    const photos = getProductPhotos(db, p.id);
+    const photos = photoMap.get(p.id) || [];
     return {
       id: p.id,
       seller: p.seller_id,
-      sellerInfo: sellerCache.get(p.seller_id),
+      sellerInfo: sellerMap.get(p.seller_id) || null,
       title: p.title,
       cat: p.cat,
       price: p.price,
