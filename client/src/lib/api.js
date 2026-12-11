@@ -1,6 +1,6 @@
 const TOKEN_KEY = 'pc_token';
 
-const Api = {
+export const Api = {
   getToken() {
     try { return localStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; }
   },
@@ -17,17 +17,18 @@ const Api = {
     if (token) headers.Authorization = `Bearer ${token}`;
 
     const isForm = options.body instanceof FormData;
+    const reqOptions = { ...options, headers };
     if (!isForm && options.body && typeof options.body === 'object') {
       headers['Content-Type'] = 'application/json';
-      options.body = JSON.stringify(options.body);
+      reqOptions.body = JSON.stringify(options.body);
     }
 
-    const res = await fetch('/api' + path, { ...options, headers });
+    const res = await fetch('/api' + path, reqOptions);
     let data = {};
     try { data = await res.json(); } catch { data = {}; }
 
     if (!res.ok) {
-      if (res.status === 401 && path !== '/auth/login') {
+      if (res.status === 401 && path !== '/auth/login' && path !== '/auth/change-password') {
         Api.setToken('');
       }
       const err = new Error(data.error || `Permintaan gagal (${res.status})`);
@@ -47,17 +48,23 @@ const Api = {
   verifyOtp: (body) => Api.request('/auth/verify-otp', { method: 'POST', body }),
   forgotPassword: (email) => Api.request('/auth/forgot-password', { method: 'POST', body: { email } }),
   resetPassword: (body) => Api.request('/auth/reset-password', { method: 'POST', body }),
+  changePassword: (body) => Api.request('/auth/change-password', { method: 'POST', body }),
   switchRole: (role) => Api.request('/auth/role', { method: 'PATCH', body: { role } }),
   saveProfile: (body) => Api.request('/auth/profile', { method: 'PATCH', body }),
 
   // Products & AI
   listProducts: (qs = '') => Api.request('/products' + (qs ? '?' + qs : '')),
-  getProduct: (id, { track = true } = {}) => Api.request('/products/' + encodeURIComponent(id) + (track ? '' : '?track=0')),
+  getProduct: (id, { track = true } = {}) =>
+    Api.request('/products/' + encodeURIComponent(id) + (track ? '' : '?track=0')),
   createProduct: (formData) => Api.request('/products', { method: 'POST', body: formData }),
   updateProduct: (id, formData) => Api.request('/products/' + encodeURIComponent(id), { method: 'PUT', body: formData }),
-  updateProductStatus: (id, status) => Api.request('/products/' + encodeURIComponent(id) + '/status', { method: 'PATCH', body: { status } }),
+  updateProductStatus: (id, status) =>
+    Api.request('/products/' + encodeURIComponent(id) + '/status', { method: 'PATCH', body: { status } }),
   deleteProduct: (id) => Api.request('/products/' + encodeURIComponent(id), { method: 'DELETE' }),
-  reportProduct: (id, body) => Api.request('/products/' + encodeURIComponent(id) + '/report', { method: 'POST', body }),
+  reportProduct: (id, body) =>
+    Api.request('/products/' + encodeURIComponent(id) + '/report', { method: 'POST', body }),
+  addProductComment: (id, body) =>
+    Api.request('/products/' + encodeURIComponent(id) + '/comments', { method: 'POST', body }),
   estimatePrice: (body) => Api.request('/ai/estimate', { method: 'POST', body }),
 
   // Sellers
@@ -70,10 +77,14 @@ const Api = {
   createOrder: (body) => Api.request('/orders', { method: 'POST', body }),
   getBuyerOrders: () => Api.request('/orders/buyer'),
   getSellerOrders: () => Api.request('/orders/seller'),
-  updateOrderStatus: (id, status, extra = {}) => Api.request('/orders/' + encodeURIComponent(id) + '/status', { method: 'PATCH', body: { status, ...extra } }),
-  rescheduleOrder: (id, body) => Api.request('/orders/' + encodeURIComponent(id) + '/reschedule', { method: 'PATCH', body }),
-  confirmOrderSchedule: (id) => Api.request('/orders/' + encodeURIComponent(id) + '/confirm-schedule', { method: 'POST' }),
-  reviewOrder: (id, body) => Api.request('/orders/' + encodeURIComponent(id) + '/review', { method: 'POST', body }),
+  updateOrderStatus: (id, status, extra = {}) =>
+    Api.request('/orders/' + encodeURIComponent(id) + '/status', { method: 'PATCH', body: { status, ...extra } }),
+  rescheduleOrder: (id, body) =>
+    Api.request('/orders/' + encodeURIComponent(id) + '/reschedule', { method: 'PATCH', body }),
+  confirmOrderSchedule: (id) =>
+    Api.request('/orders/' + encodeURIComponent(id) + '/confirm-schedule', { method: 'POST' }),
+  reviewOrder: (id, body) =>
+    Api.request('/orders/' + encodeURIComponent(id) + '/review', { method: 'POST', body }),
 
   // Wishlist
   getWishlist: () => Api.request('/wishlist'),
@@ -94,9 +105,9 @@ const Api = {
 
   // Admin & Stats
   getStats: () => Api.request('/stats'),
-  changePassword: (body) => Api.request('/auth/change-password', { method: 'POST', body }),
-  addProductComment: (id, body) => Api.request('/products/' + encodeURIComponent(id) + '/comments', { method: 'POST', body }),
   getAdminOverview: () => Api.request('/admin/overview'),
-  resolveAdminReport: (id, body) => Api.request('/admin/reports/' + encodeURIComponent(id), { method: 'PATCH', body }),
-  replyAdminTicket: (id, body) => Api.request('/admin/tickets/' + encodeURIComponent(id), { method: 'PATCH', body }),
+  resolveAdminReport: (id, body) =>
+    Api.request('/admin/reports/' + encodeURIComponent(id), { method: 'PATCH', body }),
+  replyAdminTicket: (id, body) =>
+    Api.request('/admin/tickets/' + encodeURIComponent(id), { method: 'PATCH', body }),
 };

@@ -7,6 +7,8 @@
     "node": ">=22.5.0"
   },
   "scripts": {
+    "build": "vite build --config vite.config.mjs",
+    "dev:client": "vite --config vite.config.mjs",
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
     "seed": "node server/seed.js",
@@ -17,7 +19,16 @@
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "jsonwebtoken": "^9.0.2",
+    "lucide-react": "^1.90.0",
+    "motion": "^15.0.2",
     "multer": "^2.5.0",
-    "nodemailer": "^6.10.0"
+    "nodemailer": "^6.10.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.7"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.1",
+    "vite": "^8.4.2"
   }
 }

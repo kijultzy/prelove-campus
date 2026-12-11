@@ -1,6 +1,6 @@
 # Prelove Campus — Full-Stack End-to-End Marketplace
 
-Marketplace barang preloved khusus mahasiswa Telkom University. Versi ini adalah **implementasi full-stack end-to-end** dengan backend **Node.js + Express + SQLite** (`node:sqlite`), autentikasi JWT, verifikasi OTP email kampus, upload multi-foto, alur transaksi COD terpadu antara pembeli & penjual, ulasan nyata, poin & voucher, serta AI Partner berbasis data pasar.
+Marketplace barang preloved khusus mahasiswa Telkom University. Versi ini adalah **implementasi full-stack end-to-end** dengan frontend **React + Vite + React Bits (`motion/react` + `lucide-react`)** dan backend **Node.js + Express + SQLite** (`node:sqlite`), autentikasi JWT, verifikasi OTP email kampus, upload multi-foto, alur transaksi COD terpadu antara pembeli & penjual, ulasan nyata, poin & voucher, serta AI Partner berbasis data pasar.
 
 > Repo awal prototipe UI: `iamfikrizein/prelove-campus` — dikembangkan lanjut di repo ini agar seluruh alur berjalan penuh end-to-end lintas pengguna.
 
@@ -41,11 +41,15 @@ Marketplace barang preloved khusus mahasiswa Telkom University. Versi ini adalah
    - Statistik nyata beranda (`GET /api/stats`), Hero card dapat diklik, lightbox galeri foto penuh (`Escape`/panah), dan kolom **Diskusi & Tanya Penjual** (`POST /api/products/:id/comments`).
    - Eye-toggle kata sandi, **Ubah Kata Sandi** di profil (`POST /api/auth/change-password`), opsi angkatan `2018–2026`, paste OTP 6 digit + persistensi `sessionStorage`, lonceng notifikasi mobile dengan deep-link, WA wajib saat jual barang, serta guard anti-double-submit (`withBusy`).
 
+9. **Migrasi Frontend React + Vite + Animasi React Bits**
+   - Frontend SPA berbasis **React 19 + Vite + React Router (`HashRouter`)** di folder `client/` yang di-bundle ke `dist/` dan dilayani langsung oleh Express.
+   - Integrasi 10+ komponen animasi **React Bits (`https://reactbits.dev/`)** menggunakan `motion/react`, `lucide-react`, HTML5 Canvas, dan CSS GPU-composited (`ClickSpark`, `Aurora`, `BlurText`, `GradientText`, `ShinyText`, `CountUp`, `TiltedCard`, `SpotlightCard`, `AnimatedContent`, `Magnet`, dan `StarBorder`).
+
 ---
 
 ## Deploy ke Render.com
 
-Proyek ini menyertakan `render.yaml` siap pakai (1 service Web Node.js + Persistent Disk 1 GB pada `/opt/render/project/src/persistent` untuk `DB_PATH` dan `UPLOADS_DIR`, plus variabel rahasia `JWT_SECRET` ter-generate otomatis).
+Proyek ini menyertakan `render.yaml` siap pakai (1 service Web Node.js dengan `buildCommand: npm install --include=dev && npm run build` serta opsi Persistent Disk untuk `DB_PATH` dan `UPLOADS_DIR`, plus variabel rahasia `JWT_SECRET` ter-generate otomatis).
 
 ---
 
@@ -56,7 +60,14 @@ Prasyarat: **Node.js >= 22.5.0** (menggunakan modul bawaan `node:sqlite`).
 ```bash
 npm install
 cp .env.example .env
+npm run build
 npm start
+```
+
+Untuk mode development terpisah (Vite HMR pada port `5174` dengan proxy ke backend `5173`):
+```bash
+npm run dev        # backend API & SQLite (:5173)
+npm run dev:client # React Vite dev server (:5174)
 ```
 
 Buka **http://localhost:5173** di browser.  

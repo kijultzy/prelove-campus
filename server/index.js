@@ -1,4 +1,5 @@
 require('dotenv').config();
+const fs = require('node:fs');
 const path = require('node:path');
 const express = require('express');
 const multer = require('multer');
@@ -105,7 +106,12 @@ function createApp(options = {}) {
   app.use('/api/admin', createAdminRouter(db, authMw));
 
   app.use('/uploads', uploadsSecurityHeaders, express.static(uploadsDir));
-  app.use(express.static(path.join(ROOT_DIR, 'public')));
+  const distDir = path.join(ROOT_DIR, 'dist');
+  const publicDir = path.join(ROOT_DIR, 'public');
+  if (fs.existsSync(distDir)) {
+    app.use(express.static(distDir));
+  }
+  app.use(express.static(publicDir));
 
   app.use((err, req, res, _next) => {
     cleanupReqFiles(req);
