@@ -1,4 +1,5 @@
 const nodemailer = require('nodemailer');
+const { httpError } = require('./validators');
 
 let cachedTransporter = null;
 
@@ -41,6 +42,10 @@ async function sendOtpEmail({ to, code, purpose }) {
       text,
     });
     return { sent: true, mode: 'smtp' };
+  }
+
+  if (process.env.NODE_ENV === 'production') {
+    throw httpError(503, 'Layanan pengiriman email OTP belum dikonfigurasi di server produksi.');
   }
 
   console.log(`[Prelove Campus OTP | ${purpose}] ${to} -> ${code}`);

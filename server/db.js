@@ -4,23 +4,31 @@ const { DatabaseSync } = require('node:sqlite');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 
-function ensureDirs(dbPath) {
+function resolveUploadsDir(customUploadsDir) {
+  return path.resolve(
+    ROOT_DIR,
+    customUploadsDir || process.env.UPLOADS_DIR || './uploads'
+  );
+}
+
+function ensureDirs(dbPath, uploadsDir) {
   const dirs = [
     path.dirname(dbPath),
-    path.join(ROOT_DIR, 'uploads', 'products'),
-    path.join(ROOT_DIR, 'uploads', 'tickets'),
+    path.join(uploadsDir, 'products'),
+    path.join(uploadsDir, 'tickets'),
   ];
   for (const d of dirs) {
     fs.mkdirSync(d, { recursive: true });
   }
 }
 
-function initDb(customPath) {
+function initDb(customPath, customUploadsDir) {
   const resolvedPath = path.resolve(
     ROOT_DIR,
     customPath || process.env.DB_PATH || './data/prelove.db'
   );
-  ensureDirs(resolvedPath);
+  const uploadsDir = resolveUploadsDir(customUploadsDir);
+  ensureDirs(resolvedPath, uploadsDir);
 
   const db = new DatabaseSync(resolvedPath);
   db.exec('PRAGMA foreign_keys = ON;');
@@ -52,6 +60,7 @@ function initDb(customPath) {
       purpose TEXT NOT NULL,
       payload_json TEXT,
       expires_at TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
       used INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL
     );
@@ -185,7 +194,13 @@ function initDb(customPath) {
     );
   `);
 
+  // Idempotent migration for existing SQLite databases
+  const otpCols = db.prepare('PRAGMA table_info(otp_codes)').all();
+  if (!otpCols.some((c) => c.name === 'attempts')) {
+    db.exec('ALTER TABLE otp_codes ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;');
+  }
+
   return db;
 }
 
-module.exports = { initDb, ROOT_DIR };
+module.exports = { initDb, resolveUploadsDir, ROOT_DIR };

@@ -1,7 +1,21 @@
 const jwt = require('jsonwebtoken');
 
+const DEV_FALLBACK_SECRET = 'prelove-campus-dev-secret-change-in-production';
+
+function assertJwtSecretConfig() {
+  if (process.env.NODE_ENV === 'production') {
+    const secret = process.env.JWT_SECRET || '';
+    if (!secret || secret === DEV_FALLBACK_SECRET || secret.length < 32) {
+      throw new Error(
+        'FATAL: JWT_SECRET wajib diset minimal 32 karakter acak (bukan nilai default) saat NODE_ENV=production.'
+      );
+    }
+  }
+}
+
 function getJwtSecret() {
-  return process.env.JWT_SECRET || 'prelove-campus-dev-secret-change-in-production';
+  assertJwtSecretConfig();
+  return process.env.JWT_SECRET || DEV_FALLBACK_SECRET;
 }
 
 function sanitizeUser(u) {
@@ -24,7 +38,10 @@ function sanitizeUser(u) {
 }
 
 function signToken(user) {
-  return jwt.sign({ sub: user.id, email: user.email }, getJwtSecret(), { expiresIn: '7d' });
+  return jwt.sign({ sub: user.id, email: user.email }, getJwtSecret(), {
+    algorithm: 'HS256',
+    expiresIn: '7d',
+  });
 }
 
 function extractBearer(req) {
@@ -37,7 +54,7 @@ function createAuthMiddleware(db) {
   function loadUser(token) {
     if (!token) return null;
     try {
-      const payload = jwt.verify(token, getJwtSecret());
+      const payload = jwt.verify(token, getJwtSecret(), { algorithms: ['HS256'] });
       const user = db.prepare('SELECT * FROM users WHERE id = ?').get(payload.sub);
       return user || null;
     } catch {
@@ -62,4 +79,10 @@ function createAuthMiddleware(db) {
   return { requireAuth, optionalAuth };
 }
 
-module.exports = { createAuthMiddleware, sanitizeUser, signToken };
+module.exports = {
+  DEV_FALLBACK_SECRET,
+  assertJwtSecretConfig,
+  createAuthMiddleware,
+  sanitizeUser,
+  signToken,
+};

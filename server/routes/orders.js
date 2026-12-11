@@ -2,6 +2,7 @@ const crypto = require('node:crypto');
 const express = require('express');
 const { getProductPhotos } = require('../services/catalog');
 const { notify } = require('../services/notifications');
+const { VALID_MEETING_POINTS } = require('../services/validators');
 
 function formatOrderRow(db, row) {
   const photos = getProductPhotos(db, row.product_id);
@@ -42,8 +43,20 @@ function createOrdersRouter(db, { requireAuth }) {
     if (product.seller_id === req.user.id) {
       return res.status(400).json({ error: 'Anda tidak dapat mengajukan COD untuk barang Anda sendiri.' });
     }
-    if (!mp || !date || !hour) {
-      return res.status(400).json({ error: 'Pilih meeting point, tanggal, dan jam COD.' });
+
+    const cleanMp = String(mp || '').trim();
+    const cleanDate = String(date || '').trim();
+    const cleanHour = String(hour || '').trim();
+    const cleanNote = String(note || '').trim();
+
+    if (!VALID_MEETING_POINTS.has(cleanMp)) {
+      return res.status(400).json({ error: 'Meeting point tidak valid.' });
+    }
+    if (!cleanDate || cleanDate.length > 40 || !cleanHour || cleanHour.length > 10) {
+      return res.status(400).json({ error: 'Pilih tanggal dan jam COD yang valid.' });
+    }
+    if (cleanNote.length > 500) {
+      return res.status(400).json({ error: 'Catatan maksimal 500 karakter.' });
     }
 
     let cleanVoucher = null;
@@ -63,7 +76,7 @@ function createOrdersRouter(db, { requireAuth }) {
 
     const orderId = 'o_' + crypto.randomUUID().slice(0, 8);
     const nowIso = new Date().toISOString();
-    const scheduledTime = `${String(date).trim()} · ${String(hour).trim()}`;
+    const scheduledTime = `${cleanDate} · ${cleanHour}`;
 
     db.exec('BEGIN');
     try {
@@ -72,7 +85,7 @@ function createOrdersRouter(db, { requireAuth }) {
         VALUES (?, ?, ?, ?, ?, ?, ?, 'Menunggu konfirmasi', ?, ?, 0, ?, ?)
       `).run(
         orderId, product.id, req.user.id, product.seller_id,
-        String(mp).trim(), scheduledTime, String(note || '').trim(),
+        cleanMp, scheduledTime, cleanNote,
         cleanVoucher, discountAmount, nowIso, nowIso
       );
 
@@ -254,29 +267,39 @@ function createOrdersRouter(db, { requireAuth }) {
     }
 
     const { mp, date, hour, note } = req.body || {};
-    if (!mp || !date || !hour) {
-      return res.status(400).json({ error: 'Pilih meeting point, tanggal, dan jam baru.' });
+    const cleanMp = String(mp || '').trim();
+    const cleanDate = String(date || '').trim();
+    const cleanHour = String(hour || '').trim();
+    const cleanNote = note ? String(note).trim() : order.note;
+
+    if (!VALID_MEETING_POINTS.has(cleanMp)) {
+      return res.status(400).json({ error: 'Meeting point tidak valid.' });
+    }
+    if (!cleanDate || cleanDate.length > 40 || !cleanHour || cleanHour.length > 10) {
+      return res.status(400).json({ error: 'Pilih tanggal dan jam baru yang valid.' });
+    }
+    if (String(cleanNote || '').length > 500) {
+      return res.status(400).json({ error: 'Catatan maksimal 500 karakter.' });
     }
 
-    const scheduledTime = `${String(date).trim()} · ${String(hour).trim()}`;
-    const newNote = note ? String(note).trim() : order.note;
+    const scheduledTime = `${cleanDate} · ${cleanHour}`;
     const nowIso = new Date().toISOString();
     const product = db.prepare('SELECT title FROM products WHERE id = ?').get(order.product_id);
 
     db.prepare(`
       UPDATE orders SET mp = ?, scheduled_time = ?, note = ?, updated_at = ?
       WHERE id = ?
-    `).run(String(mp).trim(), scheduledTime, newNote, nowIso, order.id);
+    `).run(cleanMp, scheduledTime, cleanNote, nowIso, order.id);
 
     notify(
       db,
       order.buyer_id,
       'calendar-clock',
-      `Penjual mengusulkan jadwal baru untuk “${product.title}”: ${mp} (${scheduledTime}).`,
+      `Penjual mengusulkan jadwal baru untuk “${product.title}”: ${cleanMp} (${scheduledTime}).`,
       '#/pesanan'
     );
 
-    res.json({ id: order.id, mp: String(mp).trim(), time: scheduledTime, note: newNote });
+    res.json({ id: order.id, mp: cleanMp, time: scheduledTime, note: cleanNote });
   });
 
   router.post('/:id/review', requireAuth, (req, res) => {
@@ -297,8 +320,8 @@ function createOrdersRouter(db, { requireAuth }) {
     if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
       return res.status(400).json({ error: 'Pilih rating antara 1 hingga 5 bintang.' });
     }
-    if (text.length < 3) {
-      return res.status(400).json({ error: 'Tulis ulasan minimal 3 karakter.' });
+    if (text.length < 3 || text.length > 1000) {
+      return res.status(400).json({ error: 'Tulis ulasan antara 3 hingga 1000 karakter.' });
     }
 
     const product = db.prepare('SELECT title FROM products WHERE id = ?').get(order.product_id);

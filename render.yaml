@@ -1,0 +1,36 @@
+services:
+  - type: web
+    name: prelove-campus
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DB_PATH
+        value: ./data/prelove.db
+      - key: UPLOADS_DIR
+        value: ./uploads
+      - key: ENABLE_DEMO_AUTH
+        value: "false"
+      # Wajib diisi di dashboard Render agar registrasi & reset password mengirim OTP sungguhan:
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: SMTP_FROM
+        value: Prelove Campus <noreply@prelovecampus.id>
+    # Opsional (untuk Render Starter ke atas agar SQLite & foto upload persisten saat redeploy):
+    # disk:
+    #   name: prelove-data
+    #   mountPath: /var/data
+    #   sizeGB: 1
+    #   -> Lalu ubah DB_PATH=/var/data/prelove.db dan UPLOADS_DIR=/var/data/uploads
