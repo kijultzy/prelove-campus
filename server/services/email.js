@@ -44,7 +44,7 @@ async function sendOtpEmail({ to, code, purpose }) {
     return { sent: true, mode: 'smtp' };
   }
 
-  if (process.env.NODE_ENV === 'production') {
+  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_DEV_OTP !== 'true') {
     throw httpError(503, 'Layanan pengiriman email OTP belum dikonfigurasi di server produksi.');
   }
 

@@ -148,8 +148,8 @@ function createApp(options = {}) {
 if (require.main === module) {
   const port = Number(process.env.PORT || 5173);
   const { app } = createApp();
-  app.listen(port, () => {
-    console.log(`Prelove Campus server running at http://localhost:${port}`);
+  app.listen(port, '0.0.0.0', () => {
+    console.log(`Prelove Campus server running at http://0.0.0.0:${port}`);
   });
 }
 

@@ -9,25 +9,30 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      - key: NODE_VERSION
+        value: "22.14.0"
       - key: JWT_SECRET
         generateValue: true
       - key: DB_PATH
         value: ./data/prelove.db
       - key: UPLOADS_DIR
         value: ./uploads
+      # Mode Demo/Review (ubah ke "false" & isi SMTP_* di dashboard Render untuk produksi ketat):
       - key: ENABLE_DEMO_AUTH
-        value: "false"
-      # Wajib diisi di dashboard Render agar registrasi & reset password mengirim OTP sungguhan:
-      - key: SMTP_HOST
-        sync: false
-      - key: SMTP_PORT
-        value: "587"
-      - key: SMTP_USER
-        sync: false
-      - key: SMTP_PASS
-        sync: false
-      - key: SMTP_FROM
-        value: Prelove Campus <noreply@prelovecampus.id>
+        value: "true"
+      - key: ALLOW_DEV_OTP
+        value: "true"
+      # Opsional: isi di dashboard Render jika ingin kirim OTP sungguhan ke email kampus:
+      # - key: SMTP_HOST
+      #   sync: false
+      # - key: SMTP_PORT
+      #   value: "587"
+      # - key: SMTP_USER
+      #   sync: false
+      # - key: SMTP_PASS
+      #   sync: false
+      # - key: SMTP_FROM
+      #   value: Prelove Campus <noreply@prelovecampus.id>
     # Opsional (untuk Render Starter ke atas agar SQLite & foto upload persisten saat redeploy):
     # disk:
     #   name: prelove-data
