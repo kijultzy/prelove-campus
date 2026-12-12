@@ -51,6 +51,14 @@ Marketplace barang preloved khusus mahasiswa Telkom University. Versi ini adalah
 
 Proyek ini menyertakan `render.yaml` siap pakai (1 service Web Node.js dengan `buildCommand: npm install --include=dev && npm run build` serta opsi Persistent Disk untuk `DB_PATH` dan `UPLOADS_DIR`, plus variabel rahasia `JWT_SECRET` ter-generate otomatis).
 
+### Mengaktifkan Pengiriman OTP Asli ke Email Kampus (Render Free)
+Render Free memblokir port SMTP keluar (`25`, `465`, `587`). Agar kode OTP tetap masuk ke inbox email kampus secara gratis lewat HTTPS (`port 443`):
+1. Buka [docs/google-apps-script-otp.gs](docs/google-apps-script-otp.gs) dan deploy ke `script.google.com` sebagai Web App (`Execute as: Me`, `Who has access: Anyone`).
+2. Tambahkan Environment Variables di Dashboard Render:
+   - `GAS_MAIL_WEBHOOK_URL` = URL Web App `/exec`
+   - `GAS_MAIL_SECRET` = `SECRET_TOKEN` yang kamu pasang di skrip
+   - `ALLOW_DEV_OTP` = `false` (agar OTP hanya dikirim ke email, tidak tampil di UI web)
+
 ---
 
 ## Menjalankan Secara Lokal

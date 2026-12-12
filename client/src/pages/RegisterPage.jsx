@@ -29,8 +29,15 @@ export default function RegisterPage() {
   const [err, setErr] = useState('');
   const [otpDigits, setOtpDigits] = useState(['', '', '', '', '', '']);
   const [otpErr, setOtpErr] = useState('');
+  const [cooldown, setCooldown] = useState(0);
   const [busy, setBusy] = useState(false);
   const otpRefs = useRef([]);
+
+  useEffect(() => {
+    if (cooldown <= 0) return undefined;
+    const t = setTimeout(() => setCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [cooldown]);
 
   useEffect(() => {
     const qr = searchParams.get('role');
@@ -92,6 +99,7 @@ export default function RegisterPage() {
       setRegData(saved);
       setDevOtpHint(res.devOtp || '');
       setStep(2);
+      setCooldown(30);
       setOtpDigits(['', '', '', '', '', '']);
       savePending(role, saved, res.devOtp || '');
     } catch (ex) {
@@ -167,6 +175,7 @@ export default function RegisterPage() {
       const res = await Api.resendOtp({ email: regData?.email, purpose: 'register' });
       const hint = res.devOtp || '';
       setDevOtpHint(hint);
+      setCooldown(30);
       savePending(role, regData, hint);
       showToast('Kode OTP baru telah dikirim', 'mail');
     } catch (ex) {
@@ -231,11 +240,16 @@ export default function RegisterPage() {
               <div className="notice notice-green small">
                 <Icon name="terminal" />
                 <span>
-                  Mode lokal (tanpa SMTP): kode OTP Anda adalah <strong id="devOtpCode">{devOtpHint}</strong>
+                  Mode demo (tanpa email mailer): kode OTP Anda adalah <strong id="devOtpCode">{devOtpHint}</strong>
                 </span>
               </div>
             ) : (
-              <p className="small muted">Periksa kotak masuk email kampus Anda.</p>
+              <div className="notice notice-green small">
+                <Icon name="mail-check" />
+                <span>
+                  Kode OTP 6 digit sudah dikirim ke email kampus Anda. Periksa <strong>Kotak Masuk</strong> atau folder <strong>Spam/Promosi</strong>.
+                </span>
+              </div>
             )}
             {otpErr && (
               <p className="hint" id="otpErr" style={{ color: 'var(--danger)' }}>
@@ -252,11 +266,11 @@ export default function RegisterPage() {
               <button
                 type="button"
                 className="link-btn"
-                style={{ color: 'var(--primary)', fontWeight: 600 }}
-                disabled={busy}
+                style={{ color: cooldown > 0 ? 'var(--muted)' : 'var(--primary)', fontWeight: 600 }}
+                disabled={busy || cooldown > 0}
                 onClick={handleResend}
               >
-                Kirim ulang kode
+                {cooldown > 0 ? `Kirim ulang (${cooldown} dtk)` : 'Kirim ulang kode'}
               </button>
             </div>
           </form>

@@ -17,11 +17,16 @@ services:
         value: ./data/prelove.db
       - key: UPLOADS_DIR
         value: ./uploads
-      # Mode Demo/Review (ubah ke "false" & isi SMTP_* di dashboard Render untuk produksi ketat):
+      # Mode Demo/Review (ubah ALLOW_DEV_OTP ke "false" setelah mengisi GAS_MAIL_WEBHOOK_URL & GAS_MAIL_SECRET):
       - key: ENABLE_DEMO_AUTH
         value: "true"
       - key: ALLOW_DEV_OTP
         value: "true"
+      # Opsional (kirim OTP asli gratis di Render Free lewat Google Apps Script HTTPS — lihat docs/google-apps-script-otp.gs):
+      # - key: GAS_MAIL_WEBHOOK_URL
+      #   sync: false
+      # - key: GAS_MAIL_SECRET
+      #   sync: false
       # Opsional: isi di dashboard Render jika ingin kirim OTP sungguhan ke email kampus:
       # - key: SMTP_HOST
       #   sync: false
