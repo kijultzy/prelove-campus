@@ -22,7 +22,7 @@ services:
         value: "true"
       - key: ALLOW_DEV_OTP
         value: "true"
-      # Opsional (kirim OTP asli gratis di Render Free lewat Google Apps Script HTTPS — lihat docs/google-apps-script-otp.gs):
+      # Opsional (kirim OTP asli via Google Apps Script HTTPS — lihat docs/google-apps-script-otp.gs):
       # - key: GAS_MAIL_WEBHOOK_URL
       #   sync: false
       # - key: GAS_MAIL_SECRET
@@ -38,7 +38,7 @@ services:
       #   sync: false
       # - key: SMTP_FROM
       #   value: Prelove Campus <noreply@prelovecampus.id>
-    # Opsional (untuk Render Starter ke atas agar SQLite & foto upload persisten saat redeploy):
+    # Opsional (aktifkan Persistent Disk agar SQLite & foto upload tetap persisten saat redeploy):
     # disk:
     #   name: prelove-data
     #   mountPath: /var/data

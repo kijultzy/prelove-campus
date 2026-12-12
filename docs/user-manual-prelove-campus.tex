@@ -1,0 +1,653 @@
+\documentclass[11pt,a4paper]{report}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.4cm,headheight=14pt]{geometry}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage[skins,breakable]{tcolorbox}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage{hyperref}
+
+% Penamaan Bahasa Indonesia tanpa bergantung pada paket babel-indonesian
+\renewcommand{\contentsname}{Daftar Isi}
+\renewcommand{\chaptername}{Bab}
+\renewcommand{\tablename}{Tabel}
+\renewcommand{\figurename}{Gambar}
+
+% Palet warna resmi Prelove Campus
+\definecolor{pcPrimary}{HTML}{1F6F4A}
+\definecolor{pcPrimaryDark}{HTML}{185A3C}
+\definecolor{pcPrimaryLight}{HTML}{E7F2EC}
+\definecolor{pcAccent}{HTML}{E8833A}
+\definecolor{pcAccentLight}{HTML}{FDEFE3}
+\definecolor{pcAi}{HTML}{5B5BD6}
+\definecolor{pcAiLight}{HTML}{EEEEFC}
+\definecolor{pcDanger}{HTML}{C2412D}
+\definecolor{pcDangerLight}{HTML}{FBEAE7}
+\definecolor{pcMuted}{HTML}{66706A}
+\definecolor{pcBg}{HTML}{FAF8F3}
+\definecolor{pcBorder}{HTML}{D9D4C7}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=pcPrimary,
+  urlcolor=pcPrimary,
+  citecolor=pcPrimary,
+  pdftitle={User Manual Aplikasi Web Prelove Campus},
+  pdfauthor={Tim Pengembang Prelove Campus (Kelompok 7)}
+}
+
+% Header & Footer
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{pcMuted}User Manual --- Prelove Campus}
+\fancyhead[R]{\small\color{pcMuted}\leftmark}
+\fancyfoot[C]{\small\color{pcMuted}Halaman \thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0pt}
+
+% Format Bab & Subbab
+\titleformat{\chapter}[display]
+  {\normalfont\huge\bfseries\color{pcPrimaryDark}}
+  {\chaptername\ \thechapter}{10pt}{\Huge}
+\titlespacing*{\chapter}{0pt}{-10pt}{18pt}
+\titleformat{\section}{\normalfont\Large\bfseries\color{pcPrimary}}{\thesection}{0.8em}{}
+\titleformat{\subsection}{\normalfont\large\bfseries\color{black}}{\thesubsection}{0.8em}{}
+
+% Kotak Callout
+\newtcolorbox{infobox}[1][Catatan Penting]{
+  enhanced, breakable,
+  colback=pcPrimaryLight, colframe=pcPrimary,
+  fonttitle=\bfseries, title={#1},
+  boxrule=0.8pt, arc=6pt, left=10pt, right=10pt, top=8pt, bottom=8pt
+}
+\newtcolorbox{tipbox}[1][Tips Pengguna]{
+  enhanced, breakable,
+  colback=pcAiLight, colframe=pcAi,
+  fonttitle=\bfseries, title={#1},
+  boxrule=0.8pt, arc=6pt, left=10pt, right=10pt, top=8pt, bottom=8pt
+}
+\newtcolorbox{warnbox}[1][Perhatian Keamanan]{
+  enhanced, breakable,
+  colback=pcDangerLight, colframe=pcDanger,
+  fonttitle=\bfseries, title={#1},
+  boxrule=0.8pt, arc=6pt, left=10pt, right=10pt, top=8pt, bottom=8pt
+}
+
+% Format blok kode
+\lstset{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{pcBg},
+  frame=single,
+  rulecolor=\color{pcBorder},
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  xleftmargin=8pt,
+  xrightmargin=8pt
+}
+
+\setlist[itemize]{leftmargin=1.4em, itemsep=3pt, topsep=4pt}
+\setlist[enumerate]{leftmargin=1.4em, itemsep=4pt, topsep=4pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+
+\begin{document}
+
+% =====================================================================
+% HALAMAN SAMPUL
+% =====================================================================
+\begin{titlepage}
+  \centering
+  \vspace*{1.5cm}
+  \colorbox{pcPrimary}{\parbox{0.85\textwidth}{\centering\vspace{10pt}\color{white}\large\bfseries PANDUAN PENGGUNA RESMI (USER MANUAL)\vspace{10pt}}}
+
+  \vspace{1.2cm}
+  {\fontsize{34}{40}\selectfont\bfseries\color{pcPrimaryDark} Prelove Campus \par}
+  \vspace{0.4cm}
+  {\Large\color{pcMuted} Marketplace Barang Preloved Khusus Mahasiswa Telkom University \par}
+
+  \vspace{1.2cm}
+  \begin{tcolorbox}[colback=pcBg, colframe=pcBorder, width=0.92\textwidth, arc=10pt, boxrule=1pt]
+    \centering
+    \textbf{Ringkasan Dokumen}\\[6pt]
+    Dokumen ini berisi penjelasan lengkap mengenai deskripsi aplikasi web, arsitektur dan framework yang digunakan (Frontend React + React Bits, Backend Express + SQLite, dan Pengiriman OTP Gmail HTTPS), peta navigasi rute, serta panduan langkah demi langkah penggunaan untuk seluruh peran pengguna (Pengunjung, Pembeli, Penjual, dan Admin Moderasi).
+  \end{tcolorbox}
+
+  \vspace{1.4cm}
+  \begin{tabular}{@{}ll@{}}
+    \toprule
+    \textbf{Atribut} & \textbf{Keterangan} \\
+    \midrule
+    Nama Aplikasi & Prelove Campus (Full-Stack End-to-End Edition) \\
+    Alamat Live (Render) & \url{https://prelove-campus.onrender.com} \\
+    Repositori GitHub & \url{https://github.com/kijultzy/prelove-campus} \\
+    Domain Email Terdaftar & \texttt{@telkomuniversity.ac.id} / \texttt{@student.telkomuniversity.ac.id} \\
+    Versi Aplikasi & v1.0.0 (React 19 + Vite + Express + SQLite) \\
+    Pengembang & Kelompok 7 (Versi Full-Stack Lanjutan) \\
+    \bottomrule
+  \end{tabular}
+
+  \vfill
+  {\small\color{pcMuted} Disusun untuk kemudahan pengguna awam, penguji sistem, dan pengelola aplikasi.\\
+  Tahun 2026}
+\end{titlepage}
+
+\tableofcontents
+\clearpage
+
+% =====================================================================
+% BAB 1: DESKRIPSI APLIKASI WEB
+% =====================================================================
+\chapter{Deskripsi Aplikasi Web}
+
+\section{Gambaran Umum}
+\textbf{Prelove Campus} adalah aplikasi web \textit{marketplace} C2C (\textit{Consumer-to-Consumer}) khusus mahasiswa di lingkungan kampus Telkom University untuk memperjualbelikan barang bekas layak pakai (\textit{preloved}) secara terstruktur, aman, dan transparan.
+
+Berbeda dengan forum jual-beli informal pada grup pesan atau media sosial (\textit{menfess}) yang tidak terstruktur, Prelove Campus menyatukan pencarian katalog, estimasi harga wajar berbasis data pasar (\textbf{AI Partner}), verifikasi identitas mahasiswa dengan kode OTP email kampus, mekanisme transaksi \textbf{Cash on Delivery (COD)} di titik temu resmi kampus, sistem reputasi penjual, poin loyalitas, hingga panel moderasi admin dalam satu platform web terpadu.
+
+\section{Tujuan dan Keunggulan Utama}
+\begin{enumerate}
+  \item \textbf{Komunitas Terverifikasi Kampus:} Pendaftaran akun hanya menerima email resmi domain \texttt{telkomuniversity.ac.id} (termasuk subdomain mahasiswa seperti \texttt{@student.telkomuniversity.ac.id}) dengan validasi kode OTP 6 digit yang dikirim langsung ke kotak masuk email kampus.
+  \item \textbf{Transparansi Kondisi dan Harga (\textit{AI Partner}):} Penjual diwajibkan mengisi kondisi barang, masa pemakaian, kekurangan/minus secara jujur, serta foto asli (maksimal 4 foto). Sistem AI Partner menghitung kisaran harga wajar berdasarkan data pasar di database SQLite.
+  \item \textbf{Transaksi COD Tanpa Transfer di Awal:} Pembeli dan penjual bertemu di \textit{meeting point} resmi kampus agar barang dapat dicek secara langsung sebelum pembayaran tunai. Penyelesaian transaksi dilindungi \textbf{PIN Serah Terima 4 digit}.
+  \item \textbf{Satu Akun untuk Dua Peran:} Setiap mahasiswa dapat berganti peran secara instan antara mode \textbf{Pembeli} dan mode \textbf{Penjual} kapan saja dari satu akun yang sama.
+  \item \textbf{Keamanan Data dan Privasi:} Nomor WhatsApp penjual dan pembeli disembunyikan dari pengunjung yang belum masuk (\textit{guest}), kata sandi dienkripsi dengan \textit{bcrypt}, dan seluruh input dilindungi pembatas laju (\textit{rate limiter}) serta validasi ketat.
+\end{enumerate}
+
+\section{Peran Pengguna dalam Sistem}
+\begin{table}[h!]
+  \centering
+  \renewcommand{\arraystretch}{1.25}
+  \begin{tabularx}{\textwidth}{@{}lX@{}}
+    \toprule
+    \textbf{Peran} & \textbf{Hak Akses dan Kemampuan Utama} \\
+    \midrule
+    Pengunjung (\textit{Guest}) & Melihat beranda \& statistik pasar nyata, mencari/memfilter katalog, melihat detail barang, memeriksa kisaran harga AI Partner, membaca diskusi Q\&A dan ulasan, serta membuka profil toko penjual (tanpa nomor WhatsApp). \\
+    Pembeli (\textit{Buyer}) & Seluruh akses Pengunjung ditambah: menyimpan Wishlist, mengajukan jadwal COD, memakai voucher diskon, menyetujui jadwal ulang 2 arah, melihat PIN serah terima 4 digit, menghubungi penjual via WhatsApp, bertanya di kolom diskusi Q\&A, memberi ulasan \& rating, mengumpulkan/menukar Poin Loyalitas, melaporkan iklan bermasalah, serta mengirim tiket pengaduan. \\
+    Penjual (\textit{Seller}) & Mengakses Dashboard analitik \& Insight AI, mengunggah listing baru (1--4 foto asli + pembayaran biaya listing 5\%--7\%), mengedit atau menghapus listing, mengelola permintaan COD (Terima, Tolak, Usulkan Waktu Lain, Konfirmasi PIN Serah Terima), membalas pertanyaan pembeli di diskusi Q\&A, melihat riwayat pembayaran listing, serta memantau ulasan toko. \\
+    Admin Moderasi & Mengakses Panel Moderasi Admin (\texttt{\#/admin}), meninjau statistik marketplace secara keseluruhan, menurunkan iklan terindikasi melanggar atau menolak laporan iklan, serta membalas dan mengubah status tiket pengaduan mahasiswa. \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Pembagian Peran Pengguna di Prelove Campus}
+\end{table}
+
+\section{Data Master: Kategori, Kondisi, dan Meeting Point}
+Untuk menjaga keseragaman data pencarian dan estimasi AI, sistem menetapkan daftar baku berikut:
+
+\begin{table}[h!]
+  \centering
+  \renewcommand{\arraystretch}{1.2}
+  \begin{tabularx}{\textwidth}{@{}llX@{}}
+    \toprule
+    \textbf{Kategori Katalog (ID)} & \textbf{Kondisi Barang} & \textbf{Meeting Point Resmi Kampus} \\
+    \midrule
+    Perlengkapan Kost (\texttt{kost}) & Seperti Baru & Gerbang Utama Kampus \\
+    Perlengkapan Kuliah (\texttt{kuliah}) & Baik & Gedung Kuliah Umum (GKU) \\
+    Elektronik (\texttt{elektronik}) & Cukup Baik & Perpustakaan Pusat \\
+    Fashion (\texttt{fashion}) & & Masjid Syamsul Ulum \\
+    Buku \& Modul (\texttt{buku}) & & Kantin Asrama Putra \\
+    Hobi \& Lainnya (\texttt{hobi}) & & Danau Kampus \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Daftar Kategori, Kondisi Barang, dan Meeting Point Resmi}
+\end{table}
+
+% =====================================================================
+% BAB 2: ARSITEKTUR SISTEM, FRAMEWORK, DAN TEKNOLOGI
+% =====================================================================
+\chapter{Arsitektur Sistem, Framework, dan Teknologi}
+
+\section{Arsitektur Umum Aplikasi}
+Prelove Campus dibangun dengan arsitektur \textbf{Full-Stack Monorepo Single-Service}. Artinya, satu server Node.js/Express melayani API RESTful, berkas gambar unggahan, sekaligus hasil kompilasi produksi aplikasi React (\texttt{dist/}) pada domain yang sama sehingga tidak membutuhkan konfigurasi CORS lintas domain.
+
+\begin{center}
+\begin{tikzpicture}[
+  node distance=1.3cm and 1.6cm,
+  box/.style={draw=pcPrimary, rounded corners=6pt, fill=pcPrimaryLight, text width=3.4cm, align=center, minimum height=1.2cm, font=\small},
+  sub/.style={draw=pcBorder, rounded corners=6pt, fill=pcBg, text width=3.2cm, align=center, minimum height=1.0cm, font=\footnotesize},
+  arr/.style={-{Stealth[length=2.5mm]}, thick, color=pcPrimaryDark}
+]
+  \node[box] (client) {\textbf{Frontend SPA}\\React 19 + Vite\\React Bits (\texttt{motion/react})};
+  \node[box, right=of client] (server) {\textbf{Backend REST API}\\Node.js 22 + Express 4\\Auth JWT, Multer, AI};
+  \node[sub, above right=0.3cm and 1.5cm of server] (db) {\textbf{Database SQLite}\\\texttt{node:sqlite} (14 Tabel)\\+ Persistent Uploads};
+  \node[sub, below right=0.3cm and 1.5cm of server] (gas) {\textbf{Google Apps Script}\\HTTPS Webhook Mailer\\Kirim OTP via Gmail};
+
+  \draw[arr] (client) -- node[above, font=\scriptsize]{\texttt{/api/*} (JSON + FormData)} (server);
+  \draw[arr] (server) -- node[above left, font=\scriptsize]{SQL + File} (db);
+  \draw[arr] (server) -- node[below left, font=\scriptsize]{HTTPS POST} (gas);
+\end{tikzpicture}
+\end{center}
+
+\section{Framework dan Library Frontend}
+Antarmuka pengguna dibangun ulang dari JavaScript vanilla menjadi aplikasi React modern dengan \textit{Single-Page Application} (\textit{HashRouter}) agar navigasi cepat dan animasi antarmuka responsif.
+
+\begin{table}[h!]
+  \centering
+  \renewcommand{\arraystretch}{1.25}
+  \begin{tabularx}{\textwidth}{@{}llX@{}}
+    \toprule
+    \textbf{Teknologi / Library} & \textbf{Versi} & \textbf{Fungsi dalam Aplikasi} \\
+    \midrule
+    \textbf{React \& React DOM} & \texttt{19.3.1} & Pustaka inti pembangunan komponen UI berbasis state (\texttt{AppContext}, halaman, dan modal interaktif). \\
+    \textbf{Vite + @vitejs/plugin-react} & \texttt{8.4.2} & \textit{Build tool} dan \textit{dev server} super cepat untuk mengompilasi JSX dan CSS produksi ke folder \texttt{dist/}. \\
+    \textbf{React Router DOM} & \texttt{7.18.7} & Pengaturan rute halaman menggunakan \texttt{HashRouter} (\texttt{\#/}, \texttt{\#/katalog}, \texttt{\#/produk/:id}, \texttt{\#/seller}, \texttt{\#/admin}, dll.). \\
+    \textbf{Motion (\texttt{motion/react})} & \texttt{15.0.2} & Mesin animasi deklaratif berbasis fisika pegas (\textit{spring}) untuk komponen React Bits, modal \texttt{AnimatePresence}, lightbox, dan transisi halaman. \\
+    \textbf{Lucide React} & \texttt{1.90.0} & Koleksi ikon vektor konsisten (lebih dari 75 ikon terpetakan lewat komponen \texttt{Icon.jsx}). \\
+    \textbf{CSS3 Custom Properties} & Standar & Pengaturan desain responsif (Desktop, Tablet \texttt{<=1100px}, Mobile \texttt{<=640px}), tipografi \textit{Plus Jakarta Sans}, serta efek CSS GPU-composited. \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Daftar Framework dan Library Frontend (\texttt{client/})}
+\end{table}
+
+\section{Komponen Animasi React Bits}
+Untuk memberikan pengalaman visual modern tanpa mengorbankan performa pada perangkat seluler maupun aturan \textit{Content Security Policy} (CSP), diimplementasikan 11 komponen animasi bergaya \textbf{React Bits} (\url{https://reactbits.dev/}) di folder \texttt{client/src/components/reactbits/}:
+
+\begin{longtable}{@{}p{3.4cm}p{3.8cm}p{6.6cm}@{}}
+  \toprule
+  \textbf{Komponen} & \textbf{Teknologi} & \textbf{Penerapan di Antarmuka} \\
+  \midrule
+  \endhead
+  \texttt{ClickSpark} & HTML5 2D Canvas & Percikan partikel cahaya berwarna hijau kampus setiap kali pengguna mengklik area layar. \\
+  \texttt{Aurora} & CSS Keyframe + Blur & Latar gelombang aurora lembut di Hero Beranda (\textit{light}), Banner Meeting Point (\textit{dark}), Sidebar Login/Daftar, dan Kartu Poin. \\
+  \texttt{BlurText} & \texttt{motion/react} & Animasi kemunculan teks judul utama Hero dan sidebar autentikasi dari efek buram (\textit{blur}) menjadi tajam. \\
+  \texttt{GradientText} & CSS Gradient Flow & Teks gradien bergerak pada frase sorotan \textit{``layak pakai''} di judul beranda. \\
+  \texttt{ShinyText} & CSS Light Sweep & Kilau cahaya melintasi badge verifikasi mahasiswa kampus dan label \textit{eyebrow}. \\
+  \texttt{CountUp} & \texttt{motion/react} Spring & Penghitung angka beranimasi pada statistik beranda, KPI toko penjual, saldo poin, Dashboard Penjual, dan Panel Admin. \\
+  \texttt{TiltedCard} & \texttt{motion/react} 3D & Efek miring 3D interaktif + pantulan cahaya mengikuti arah kursor pada Hero Card barang unggulan. \\
+  \texttt{SpotlightCard} & CSS Custom Props + Pointer & Efek sorotan cahaya mengikuti kursor di setiap kartu produk, kategori, fitur unggulan, voucher, dan kartu statistik. \\
+  \texttt{AnimatedContent} & \texttt{motion/react} InView & Transisi masuk halus saat menggulir daftar produk, kategori, dan langkah Cara Kerja. \\
+  \texttt{Magnet} & \texttt{motion/react} Spring & Efek tarikan magnetik halus pada tombol CTA utama di beranda (\textit{Cari Barang} dan \textit{Mulai Jualan}). \\
+  \texttt{StarBorder} & CSS Conic Orbit & Bingkai garis cahaya berputar di sekitar panel \textbf{AI Partner} (Detail Produk, Estimator Harga Jual, dan Insight Dashboard Penjual). \\
+  \bottomrule
+  \caption{Daftar 11 Komponen Animasi React Bits yang Diintegrasikan}
+\end{longtable}
+
+\section{Framework dan Library Backend, Database, serta Keamanan}
+\begin{table}[h!]
+  \centering
+  \renewcommand{\arraystretch}{1.25}
+  \begin{tabularx}{\textwidth}{@{}llX@{}}
+    \toprule
+    \textbf{Komponen Backend} & \textbf{Versi / Modul} & \textbf{Peran dalam Sistem} \\
+    \midrule
+    \textbf{Node.js} & \texttt{22.14.0} & Runtime JavaScript server (dipin di \texttt{.node-version} agar mendukung modul SQLite bawaan). \\
+    \textbf{Express.js} & \texttt{4.21.2} & Framework HTTP server untuk seluruh endpoint REST API (\texttt{/api/*}) serta penyajian berkas statis \texttt{dist/} dan \texttt{/uploads}. \\
+    \textbf{SQLite (\texttt{node:sqlite})} & Bawaan Node 22+ & Database relasional terpadu menggunakan \texttt{DatabaseSync} dengan mode WAL dan 11 indeks optimasi kueri pada 14 tabel. \\
+    \textbf{JSON Web Token (\texttt{jsonwebtoken})} & \texttt{9.0.2} & Autentikasi stateless HS256 berdurasi 7 hari (\texttt{Authorization: Bearer <token>}). \\
+    \textbf{BcryptJS (\texttt{bcryptjs})} & \texttt{2.4.3} & Hashing kata sandi satu arah (cost factor 10) + proteksi \textit{timing-attack} saat login. \\
+    \textbf{Multer} & \texttt{2.5.0} & Penanganan unggahan \texttt{multipart/form-data} (maks. 4 foto produk dan lampiran bukti tiket maks. 5 MB/file). \\
+    \textbf{Nodemailer} & \texttt{6.10.0} & Pengiriman email OTP melalui protokol SMTP standar (mendukung server SMTP internal maupun pihak ketiga). \\
+    \textbf{Google Apps Script Webhook} & HTTPS (\texttt{fetch}) & Pengiriman email OTP berbasis HTTPS (port 443) melalui integrasi Google Apps Script untuk keandalan pengiriman di lingkungan cloud. \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Daftar Teknologi Backend (\texttt{server/})}
+\end{table}
+
+\subsection{Skema Database SQLite (14 Tabel)}
+Database otomatis diinisialisasi (\texttt{server/db.js}) dan diisi data awal contoh secara idempoten (\texttt{server/seed.js}) saat server dijalankan pertama kali:
+\begin{itemize}
+  \item \textbf{Pengguna \& Keamanan:} \texttt{users} (profil, peran, poin, flag admin), \texttt{otp\_codes} (kode OTP 6 digit dengan batas kadaluarsa 10 menit dan penghitung percobaan salah maks. 5 kali).
+  \item \textbf{Katalog \& Pembayaran:} \texttt{products} (detail barang, kisaran harga AI, status stok, flag \textit{soft-delete} \texttt{is\_deleted}), \texttt{product\_photos}, \texttt{listing\_payments} (riwayat pembayaran biaya listing awal \& selisih kenaikan harga).
+  \item \textbf{Transaksi \& Komunitas:} \texttt{orders} (jadwal COD, \texttt{agreed\_price} snapshot, kode voucher, diskon, catatan 2 arah, \texttt{reschedule\_status}, alasan batal, \texttt{handover\_code} PIN 4 digit), \texttt{reviews}, \texttt{product\_comments} (diskusi tanya penjual Q\&A), \texttt{wishlists}.
+  \item \textbf{Loyalitas, Aduan, \& Notifikasi:} \texttt{points\_history}, \texttt{vouchers}, \texttt{tickets} (pengaduan), \texttt{reports} (laporan iklan), dan \texttt{notifications}.
+\end{itemize}
+
+\subsection{Lapisan Keamanan Produksi}
+\begin{itemize}
+  \item \textbf{Validasi Magic Bytes Gambar:} Server memeriksa \textit{header} biner file (PNG, JPEG, WebP) selain ekstensi/MIME, sehingga file skrip berbahaya yang disamarkan menjadi gambar ditolak dan otomatis dihapus.
+  \item \textbf{Rate Limiter Berlapis:} Pembatasan percobaan pada endpoint registrasi, kirim/ulang OTP (\textit{cooldown} 30 detik), verifikasi OTP, login, dan penulisan API.
+  \item \textbf{Security Headers \& CSP:} Menambahkan \texttt{X-Content-Type-Options: nosniff}, \texttt{X-Frame-Options: DENY}, \texttt{Referrer-Policy}, dan \textit{Content-Security-Policy} yang ketat tanpa header \texttt{X-Powered-By}.
+\end{itemize}
+
+% =====================================================================
+% BAB 3: AKSES APLIKASI, PETA NAVIGASI, DAN MANAJEMEN AKUN
+% =====================================================================
+\chapter{Akses Aplikasi, Peta Navigasi, dan Manajemen Akun}
+
+\section{Cara Mengakses Website}
+Aplikasi dapat dibuka langsung melalui peramban web desktop maupun ponsel cerdas di:
+\begin{center}
+  \textbf{\url{https://prelove-campus.onrender.com}}
+\end{center}
+
+\begin{infobox}[Informasi Akses Server Cloud]
+Aplikasi berjalan menggunakan layanan cloud Render dengan protokol HTTPS terenkripsi secara otomatis. Apabila aplikasi belum diakses dalam kurun waktu tertentu dan server melakukan \textit{cold start}, halaman akan termuat penuh setelah jeda inisialisasi singkat sekitar 20--40 detik.
+\end{infobox}
+
+\section{Peta Navigasi dan Daftar Rute Halaman}
+Navigasi utama pada desktop berada di bagian atas (\textbf{Topbar}) yang dilengkapi kotak pencarian global, lonceng notifikasi, dan menu profil. Pada layar tablet maupun ponsel (\texttt{lebar <= 1100px}), menu berpindah otomatis ke bilah navigasi bawah (\textbf{Bottom Nav}), sementara ikon lonceng notifikasi tetap tampil di bagian kanan atas agar mudah dijangkau.
+
+\begin{longtable}{@{}lll@{}}
+  \toprule
+  \textbf{Rute Hash URL} & \textbf{Halaman} & \textbf{Akses} \\
+  \midrule
+  \endhead
+  \texttt{\#/} & Beranda & Semua \\
+  \texttt{\#/katalog} & Katalog Barang \& Filter & Semua \\
+  \texttt{\#/produk/:id} & Detail Produk, Cek Harga AI, Q\&A & Semua \\
+  \texttt{\#/toko/:id} & Profil Toko Penjual Publik & Semua \\
+  \texttt{\#/login} & Halaman Masuk \& Akun Demo & Pengunjung (auto-redirect jika login) \\
+  \texttt{\#/daftar} & Registrasi Akun \& Verifikasi OTP & Pengunjung (auto-redirect jika login) \\
+  \texttt{\#/wishlist} & Daftar Barang Disimpan & Pembeli \\
+  \texttt{\#/pesanan} & Pemantauan Pesanan COD & Pembeli \\
+  \texttt{\#/poin} & Saldo Poin, Tukar Voucher, Riwayat & Pembeli \\
+  \texttt{\#/profil} & Edit Data Diri \& Ubah Kata Sandi & Pembeli / Penjual \\
+  \texttt{\#/pengaduan} & Pusat Pengaduan \& Daftar Tiket & Pembeli / Penjual \\
+  \texttt{\#/seller} & Dashboard Ringkasan Penjual & Penjual \\
+  \texttt{\#/seller/listing} & Kelola Listing \& Riwayat Pembayaran & Penjual \\
+  \texttt{\#/seller/jual} & Form Jual Barang Baru + Estimator AI & Penjual \\
+  \texttt{\#/seller/edit/:id} & Edit Detail, Foto, \& Harga Listing & Penjual (pemilik barang) \\
+  \texttt{\#/seller/cod} & Kelola Permintaan COD (5 Tab) & Penjual \\
+  \texttt{\#/seller/ulasan} & Statistik Rating \& Daftar Ulasan & Penjual \\
+  \texttt{\#/admin} & Panel Moderasi Laporan \& Tiket & Admin \\
+  \bottomrule
+  \caption{Daftar Lengkap Rute Halaman Web Prelove Campus}
+\end{longtable}
+
+\section{Pendaftaran Akun Baru dan Verifikasi OTP Email Kampus}
+\begin{enumerate}
+  \item Klik tombol \textbf{Daftar} di pojok kanan atas (atau buka \texttt{\#/daftar}).
+  \item Pilih peran awal Anda: \textbf{Pembeli} atau \textbf{Penjual}.
+  \item Lengkapi data formulir:
+    \begin{itemize}
+      \item \textbf{Nama lengkap:} sesuai identitas mahasiswa/KTM (2--80 karakter).
+      \item \textbf{Email kampus:} wajib berakhiran \texttt{@telkomuniversity.ac.id} atau \texttt{@student.telkomuniversity.ac.id}.
+      \item \textbf{NIM:} nomor induk mahasiswa (hanya angka, 8--15 digit).
+      \item \textbf{Angkatan:} pilih tahun angkatan dari \textbf{2018 hingga 2026}.
+      \item \textbf{Program studi \& No. WhatsApp:} angka nomor aktif tanpa \texttt{+62}/\texttt{0} di awal (misal \texttt{81234567890}). Nomor WA dapat dikosongkan saat daftar sebagai pembeli, namun wajib diisi jika ingin berjualan.
+      \item \textbf{Kata sandi:} minimal 8 karakter (gunakan tombol ikon mata di kanan kotak untuk melihat/menyembunyikan sandi).
+    \end{itemize}
+  \item Centang persetujuan \textit{Syarat \& Ketentuan}, lalu klik \textbf{Lanjut verifikasi email}.
+  \item Sistem mengirim email HTML berisi \textbf{kode OTP 6 digit} ke email kampus Anda. Buka kotak masuk email (atau folder Spam/Promosi jika belum terlihat).
+  \item Masukkan ke-6 digit OTP pada kotak verifikasi. Anda dapat langsung menempel (\textit{Paste}) 6 digit sekaligus dan sistem akan otomatis mengisi keenam kotak. Tombol navigasi panah kiri/kanan dan \textit{Backspace} didukung penuh, serta progres verifikasi tersimpan sementara di \texttt{sessionStorage} browser jika halaman tidak sengaja ter-refresh.
+  \item Jika belum menerima email, tunggu hitungan mundur \textbf{30 detik} selesai lalu klik \textbf{Kirim ulang kode}.
+  \item Klik \textbf{Verifikasi \& Buat Akun}. Akun langsung aktif dan mendapat \textbf{+25 poin bonus pendaftaran}.
+\end{enumerate}
+
+\begin{warnbox}[Batas Keamanan OTP]
+Kode OTP berlaku selama 10 menit. Jika terjadi 5 kali percobaan OTP salah berturut-turut, kode otomatis hangus dan Anda harus meminta kode baru.
+\end{warnbox}
+
+\section{Masuk (Login), Akun Demo, dan Lupa Kata Sandi}
+\subsection{Login Reguler}
+\begin{enumerate}
+  \item Buka \texttt{\#/login}, pilih ingin masuk langsung sebagai \textbf{Pembeli} atau \textbf{Penjual}.
+  \item Masukkan email kampus dan kata sandi Anda, lalu klik tombol \textbf{Masuk}.
+\end{enumerate}
+
+\subsection{Akun Demo (Untuk Uji Coba Cepat)}
+Jika fitur demo diaktifkan (\texttt{ENABLE\_DEMO\_AUTH=true}), halaman \texttt{\#/login} menyediakan 3 tombol login sekali klik:
+\begin{itemize}
+  \item \textbf{Demo Pembeli:} akun \texttt{raditya@student.telkomuniversity.ac.id} (sandi: \texttt{password123}).
+  \item \textbf{Demo Penjual:} akun \texttt{alifmaulana@student.telkomuniversity.ac.id} (sandi: \texttt{password123}).
+  \item \textbf{Demo Admin Moderasi:} akun \texttt{admin@telkomuniversity.ac.id} (sandi: \texttt{admin12345}).
+\end{itemize}
+
+\subsection{Lupa Kata Sandi}
+Apabila lupa kata sandi, klik tautan \textbf{Lupa kata sandi?} di halaman login:
+\begin{enumerate}
+  \item Masukkan email kampus terdaftar dan klik \textbf{Kirim kode OTP}.
+  \item Periksa kode OTP 6 digit di kotak masuk email Anda.
+  \item Masukkan kode OTP dan kata sandi baru (min. 8 karakter), lalu klik \textbf{Simpan kata sandi baru}.
+\end{enumerate}
+
+\section{Beralih Mode, Edit Profil, dan Ubah Kata Sandi}
+\begin{itemize}
+  \item \textbf{Beralih Mode Pembeli $\leftrightarrow$ Penjual:} Klik foto profil/inisial Anda di pojok kanan atas, lalu pilih \textbf{Beralih ke mode Penjual/Pembeli}.
+  \item \textbf{Edit Data Diri:} Buka \texttt{\#/profil}, ubah Nama, NIM, Program Studi, Angkatan (2018--2026), No. WhatsApp, atau Meeting Point favorit, lalu klik \textbf{Simpan perubahan} (Email kampus bersifat tetap).
+  \item \textbf{Ubah Kata Sandi:} Di bagian bawah halaman \texttt{\#/profil}, isi \textbf{Kata sandi saat ini}, \textbf{Kata sandi baru} (tidak boleh sama dengan sandi lama), dan \textbf{Konfirmasi kata sandi baru}, lalu klik \textbf{Perbarui kata sandi}.
+\end{itemize}
+
+% =====================================================================
+% BAB 4: PANDUAN PENGGUNAAN -- MODE PEMBELI
+% =====================================================================
+\chapter{Panduan Penggunaan: Mode Pembeli}
+
+\section{Beranda (\texttt{\#/})}
+Halaman beranda menampilkan:
+\begin{itemize}
+  \item \textbf{Statistik Nyata Komunitas:} Jumlah mahasiswa terdaftar, total transaksi selesai, dan rata-rata rating ulasan yang ditarik langsung dari database.
+  \item \textbf{Hero Card Barang Pilihan:} Kartu barang unggulan interaktif (\textit{TiltedCard}) lengkap dengan ringkasan cek harga AI Partner. Klik kartu untuk langsung membuka detail produknya.
+  \item \textbf{Tombol Aksi Utama:} \textbf{Cari Barang} menuju katalog, serta \textbf{Mulai Jualan} (bagi pengguna login dalam mode pembeli, tombol ini otomatis mengalihkan akun ke mode penjual dan langsung membuka form jual barang).
+  \item \textbf{Kategori, Barang Unggulan, Baru Diunggah, \& Meeting Point:} Mengklik salah satu kartu meeting point pada banner hijau akan menyaring katalog berdasarkan lokasi pertemuan tersebut.
+\end{itemize}
+
+\section{Mencari dan Memfilter Katalog (\texttt{\#/katalog})}
+\begin{enumerate}
+  \item Gunakan kotak pencarian di Topbar untuk mencari barang berdasarkan judul, kategori, kekurangan, ukuran, lokasi meeting point, nama penjual, maupun program studi penjual (contoh: ketik \texttt{meja}, \texttt{dead pixel}, atau \texttt{GKU}).
+  \item Gunakan panel \textbf{Filter} di sisi kiri (pada layar kecil, klik tombol \textbf{Filter}):
+    \begin{itemize}
+      \item \textbf{Kategori:} pilih salah satu kategori atau klik chip kategori di atas daftar produk.
+      \item \textbf{Kondisi:} centang satu atau lebih (\textit{Seperti Baru}, \textit{Baik}, \textit{Cukup Baik}).
+      \item \textbf{Rentang Harga:} isi \textit{Min} dan \textit{Maks} (mendukung pemisah titik seperti \texttt{100.000}). Jika nilai minimum lebih besar dari maksimum, sistem menampilkan peringatan disertai tombol \textbf{Tukar Min $\leftrightarrow$ Maks} satu klik.
+      \item \textbf{Harga Wajar (AI):} centang untuk hanya menampilkan barang dengan harga di dalam atau di bawah kisaran AI.
+      \item \textbf{Meeting Point \& Status Stok:} pilih lokasi kampus spesifik, atau centang untuk menampilkan barang yang sudah terjual.
+    \end{itemize}
+  \item Gunakan dropdown pengurutan: \textit{Paling relevan}, \textit{Terbaru}, \textit{Harga terendah}, \textit{Harga tertinggi}, atau \textit{Rating penjual}.
+  \item Katalog menampilkan maksimal 12 barang per halaman dengan navigasi \textbf{Sebelumnya} / \textbf{Berikutnya}.
+\end{enumerate}
+
+\section{Detail Produk, Lightbox Foto, AI Partner, dan Diskusi Q\&A}
+Pada halaman detail produk (\texttt{\#/produk/:id}), tersedia fitur berikut:
+\begin{itemize}
+  \item \textbf{Galeri \& Lightbox Zoom:} Klik thumbnail kecil di bawah foto untuk mengganti tampilan, lalu klik foto utama (atau badge \textbf{Perbesar}) untuk membuka pratinjau layar penuh. Gunakan tombol \textit{Sebelumnya/Berikutnya} atau tombol panah keyboard untuk bergeser, dan tekan \texttt{Esc} atau \textbf{Tutup} untuk keluar.
+  \item \textbf{Cek Harga AI Partner:} Grafik batang posisi harga jual dibanding kisaran harga wajar berdasarkan kondisi dan lama pakai barang, serta persentase penghematan dari harga beli baru.
+  \item \textbf{Simpan ke Wishlist:} Klik ikon hati pada kartu produk atau di halaman detail (ikon hati tetap tersedia pada barang milik penjual lain meskipun akun Anda sedang berada di mode Penjual). Kelola seluruh barang tersimpan di halaman \texttt{\#/wishlist}.
+  \item \textbf{Chat Penjual via WhatsApp:} Khusus pengguna yang sudah login, tombol \textbf{Chat Penjual} membuka pratinjau pesan otomatis yang langsung mengarahkan ke WhatsApp \texttt{wa.me/62...}.
+  \item \textbf{Diskusi \& Tanya Penjual:} Di bagian bawah halaman produk terdapat kolom Q\&A publik. Pembeli dapat menanyakan detail barang atau kesediaan jadwal COD, sementara penjual mendapat notifikasi dan dapat membalas langsung dengan lencana \textbf{Penjual}.
+  \item \textbf{Lihat Toko Penjual \& Laporkan Iklan:} Klik kotak penjual untuk membuka halaman toko lengkap (\texttt{\#/toko/:id}), atau klik \textbf{Laporkan iklan ini} bila menemukan indikasi penipuan/pelanggaran (1 pengguna hanya dapat mengajukan 1 laporan aktif per iklan).
+\end{itemize}
+
+\section{Alur Transaksi COD, PIN Serah Terima, dan Ulasan}
+
+\begin{center}
+\begin{tikzpicture}[
+  node distance=0.8cm and 1.1cm,
+  st/.style={draw=pcPrimary, rounded corners=5pt, fill=pcPrimaryLight, text width=2.4cm, align=center, minimum height=0.9cm, font=\scriptsize\bfseries},
+  arr/.style={-{Stealth[length=2mm]}, thick, color=pcPrimaryDark}
+]
+  \node[st] (s1) {1. Ajukan COD\\(Pilih Voucher)};
+  \node[st, right=of s1] (s2) {2. Diterima Penjual\\(Stok: Dipesan)};
+  \node[st, right=of s2] (s3) {3. Pertemuan COD\\(Cek \& Bayar)};
+  \node[st, right=of s3] (s4) {4. Konfirmasi /\\PIN 4 Digit};
+  \node[st, right=of s4, fill=pcAccentLight, draw=pcAccent] (s5) {5. Selesai + Poin\\\& Beri Ulasan};
+
+  \draw[arr] (s1) -- (s2);
+  \draw[arr] (s2) -- (s3);
+  \draw[arr] (s3) -- (s4);
+  \draw[arr] (s4) -- (s5);
+\end{tikzpicture}
+\end{center}
+
+\subsection{Mengajukan COD}
+\begin{enumerate}
+  \item Klik \textbf{Ajukan COD} di halaman detail barang. (Jika Anda sedang berada di mode Penjual, muncul modal konfirmasi 1-klik untuk beralih ke mode Pembeli terlebih dahulu).
+  \item Pilih \textbf{Meeting Point}, \textbf{Tanggal} (5 hari ke depan), dan \textbf{Jam} pertemuan.
+  \item Jika memiliki voucher diskon aktif, pilih pada dropdown \textbf{Pakai voucher diskon}. Sistem menampilkan rincian harga disepakati, potongan voucher, serta \textbf{Total bayar tunai saat COD}. (Voucher akan otomatis berstatus \textit{Direservasi} sampai transaksi selesai atau dibatalkan).
+  \item Tambahkan catatan untuk penjual bila perlu, lalu klik \textbf{Kirim permintaan}.
+\end{enumerate}
+
+\begin{tipbox}[Keamanan Harga Deal]
+Harga saat pengajuan dibuat disimpan sebagai \textit{agreed\_price}. Apabila penjual menaikkan harga iklan di katalog setelah Anda mengajukan COD, nominal bayar pesanan Anda tetap terkunci pada harga kesepakatan awal.
+\end{tipbox}
+
+\subsection{Mengelola Pesanan COD (\texttt{\#/pesanan})}
+\begin{itemize}
+  \item \textbf{Menunggu Konfirmasi:} Anda dapat mengklik \textbf{Ubah jadwal}, \textbf{Chat}, atau \textbf{Batalkan} (wajib memilih alasan pembatalan; jika memakai voucher, voucher dikembalikan menjadi \textit{Aktif}).
+  \item \textbf{Jadwal Ulang 2 Arah:} Jika penjual mengusulkan jadwal baru, muncul kotak peringatan kuning dan tombol \textbf{Setujui Jadwal}.
+  \item \textbf{Status Dijadwalkan \& PIN 4 Digit:} Saat penjual menerima COD, status barang berubah menjadi \textit{Dipesan} dan pada kartu pesanan muncul kotak hijau bertuliskan \textbf{Kode Serah Terima COD (4 digit)}.
+  \item \textbf{Menyelesaikan Transaksi:} Setelah bertemu di meeting point, mengecek barang, dan membayar tunai, Anda dapat langsung klik tombol \textbf{Barang sudah diterima}, \textbf{atau} berikan PIN 4 digit tersebut kepada penjual agar penjual menyelesaikan transaksi dari sisi dashboard penjual.
+  \item \textbf{Memberi Ulasan:} Pada pesanan berstatus \textbf{Selesai}, klik \textbf{Beri ulasan}, pilih 1--5 bintang, tuliskan pengalaman Anda (min. 3 karakter), dan dapatkan bonus tambahan \textbf{+5 poin}.
+\end{itemize}
+
+\section{Poin Loyalitas dan Voucher Diskon (\texttt{\#/poin})}
+Setiap transaksi COD yang berstatus \textbf{Selesai} memberi pembeli \textbf{1 poin per kelipatan Rp1.000} harga transaksi, ditambah +5 poin tiap ulasan, dan +25 poin bonus pendaftar baru.
+
+\begin{table}[h!]
+  \centering
+  \renewcommand{\arraystretch}{1.2}
+  \begin{tabular}{@{}ccc@{}}
+    \toprule
+    \textbf{Poin Dibutuhkan} & \textbf{Nilai Diskon COD} & \textbf{Masa Berlaku} \\
+    \midrule
+    50 poin & Rp5.000 & 30 hari \\
+    100 poin & Rp12.000 & 30 hari \\
+    200 poin & Rp25.000 & 30 hari \\
+    \bottomrule
+  \end{tabular}
+  \caption{Tingkat Penukaran Poin Menjadi Voucher Diskon COD}
+\end{table}
+
+Klik \textbf{Tukar} pada paket yang diinginkan untuk memperoleh kode voucher unik. Voucher yang sudah melewati tanggal kedaluwarsa otomatis berstatus \textit{Kedaluwarsa}.
+
+% =====================================================================
+% BAB 5: PANDUAN PENGGUNAAN -- MODE PENJUAL
+% =====================================================================
+\chapter{Panduan Penggunaan: Mode Penjual}
+
+Pastikan akun Anda sedang berada dalam mode \textbf{Penjual} (topbar berwarna aksen oranye).
+
+\section{Dashboard Penjual (\texttt{\#/seller})}
+Menampilkan ringkasan performa toko secara langsung:
+\begin{itemize}
+  \item \textbf{4 Kartu Statistik KPI:} Jumlah listing aktif, total kunjungan (\textit{views}) akumulatif, jumlah permintaan COD menunggu respons, dan rata-rata rating toko.
+  \item \textbf{Grafik Kunjungan per Listing:} Grafik batang jumlah kunjungan pada 7 listing teratas.
+  \item \textbf{Insight AI Partner:} Saran otomatis berbasis data toko (misal rekomendasi menyesuaikan harga jika kunjungan tinggi namun belum ada pengajuan COD).
+  \item \textbf{Permintaan COD Terbaru:} Akses cepat untuk menerima, menjadwalkan ulang, atau menolak pengajuan terbaru.
+\end{itemize}
+
+\section{Menjual Barang Baru (\texttt{\#/seller/jual})}
+\begin{enumerate}
+  \item \textbf{Unggah Foto Asli (1--4 Foto):} Klik slot bertanda ikon kamera untuk mengunggah foto format JPG, PNG, atau WebP (maks. 5 MB/foto). Klik tombol \texttt{x} di pojok kanan atas thumbnail jika ingin menghapus foto sebelum dikirim.
+  \item \textbf{Isi Informasi Barang:} Nama barang, Kategori, Ukuran/spesifikasi (opsional), pilih Kondisi (\textit{Seperti Baru}, \textit{Baik}, \textit{Cukup Baik}), Harga beli baru, Lama pemakaian (bulan), Kekurangan/minus (wajib diisi jujur), dan Alasan dijual.
+  \item \textbf{Meeting Point \& Kontak WhatsApp Wajib:} Pilih titik temu kampus dan pastikan kolom \textbf{Kontak WhatsApp *} berisi nomor aktif minimal 8 digit (disimpan otomatis ke profil Anda).
+  \item \textbf{Gunakan AI Partner:} Klik tombol \textbf{Cek harga pasar} di panel kanan setelah memilih kategori, kondisi, dan harga beli baru. Sistem membandingkan harga dari data database dan menampilkan kisaran harga wajar beserta tombol \textbf{Pakai Rp...} untuk mengisi harga jual otomatis.
+  \item \textbf{Periksa Biaya Listing:}
+    \begin{itemize}
+      \item Harga jual $<$ Rp100.000: biaya listing \textbf{5\%}.
+      \item Harga jual Rp100.000 -- Rp500.000: biaya listing \textbf{6\%}.
+      \item Harga jual $>$ Rp500.000: biaya listing \textbf{7\%}.
+    \end{itemize}
+    Uang hasil penjualan tetap diterima penuh oleh penjual secara tunai saat COD.
+  \item Centang pernyataan kesesuaian foto \& kondisi, klik \textbf{Tayangkan barang}, pilih salah satu metode pembayaran (\textbf{QRIS}, \textbf{GoPay}, \textbf{OVO}, \textbf{DANA}, atau \textbf{Transfer Virtual Account}), lalu klik \textbf{Bayar \& Tayangkan}. Referensi pembayaran resmi langsung tercatat di sistem.
+\end{enumerate}
+
+\section{Mengelola Listing, Edit, dan Hapus Barang (\texttt{\#/seller/listing})}
+\begin{itemize}
+  \item \textbf{Ubah Status Cepat:} Ganti status stok langsung lewat dropdown tabel (\textit{Tersedia} / \textit{Dipesan} / \textit{Terjual}). Listing yang sudah berstatus \textit{Terjual} otomatis terkunci.
+  \item \textbf{Edit Listing (\texttt{\#/seller/edit/:id}):} Klik ikon pensil untuk mengubah foto, deskripsi, lokasi COD, maupun harga jual. Apabila perubahan menaikkan harga jual sehingga biaya listing lebih besar dari yang sudah dibayar, sistem meminta pembayaran \textbf{selisih biaya listing} (\textit{top-up}) terlebih dahulu sebelum perubahan disimpan.
+  \item \textbf{Hapus Listing:} Klik ikon tempat sampah. Jika listing belum memiliki riwayat transaksi COD, barang dihapus permanen. Jika sudah memiliki pesanan terkait, sistem melakukan \textit{soft-delete} (menyembunyikan barang dari katalog dan menolak COD yang masih menunggu) agar riwayat pesanan pembeli tetap utuh.
+  \item \textbf{Riwayat Pembayaran Biaya Listing:} Tabel di bagian bawah halaman mencatat seluruh kode referensi transaksi awal maupun selisih top-up kenaikan harga.
+\end{itemize}
+
+\section{Mengelola Permintaan COD (\texttt{\#/seller/cod})}
+Permintaan COD dikelompokkan dalam 5 tab status: \textbf{Menunggu}, \textbf{Dijadwalkan}, \textbf{Selesai}, \textbf{Ditolak}, dan \textbf{Dibatalkan}.
+\begin{itemize}
+  \item \textbf{Terima / Tolak:} Pada tab \textit{Menunggu}, klik \textbf{Terima} untuk menyetujui jadwal COD (status barang otomatis menjadi \textit{Dipesan} dan seluruh pengajuan COD kompetitor lain untuk barang tersebut otomatis ditolak), atau klik \textbf{Tolak}.
+  \item \textbf{Usulkan Waktu Lain \& Persetujuan:} Klik \textbf{Usulkan waktu lain} untuk mengubah lokasi/tanggal/jam COD dengan catatan penjual. Pembeli harus menyetujui jadwal usulan tersebut; begitu pula sebaliknya jika pembeli yang mengajukan perubahan jadwal, Anda akan melihat tombol \textbf{Setujui Jadwal}.
+  \item \textbf{Tandai Selesai dengan PIN 4 Digit:} Pada tab \textit{Dijadwalkan}, saat bertemu dan sudah menerima pembayaran tunai, klik \textbf{Tandai selesai}, minta \textbf{4 digit kode serah terima} dari halaman Pesanan pembeli, masukkan kode tersebut, lalu klik \textbf{Selesaikan Transaksi}. Status barang otomatis berubah menjadi \textit{Terjual} dan pembeli memperoleh poin.
+  \item \textbf{Chat Pembeli \& Batalkan COD:} Anda dapat langsung membuka WhatsApp pembeli atau membatalkan jadwal COD dengan memilih alasan (barang otomatis kembali berstatus \textit{Tersedia}).
+\end{itemize}
+
+\section{Ulasan Penjual (\texttt{\#/seller/ulasan})}
+Halaman ini menampilkan skor rating rata-rata toko, grafik distribusi bintang (bintang 5 hingga bintang 1), dan daftar seluruh ulasan lengkap beserta nama barang yang dibeli.
+
+% =====================================================================
+% BAB 6: FITUR BERSAMA -- NOTIFIKASI, PENGADUAN, DAN ADMIN
+% =====================================================================
+\chapter{Fitur Bersama: Notifikasi, Pengaduan, dan Moderasi Admin}
+
+\section{Notifikasi Interaktif}
+\begin{itemize}
+  \item Titik penanda berwarna oranye pada ikon lonceng menandakan ada notifikasi yang belum dibaca (seperti pengajuan COD masuk, perubahan jadwal, balasan diskusi Q\&A, penyelesaian transaksi, bonus poin, hingga tanggapan tiket admin).
+  \item Klik ikon lonceng (baik di topbar desktop, topbar mobile, maupun di dalam menu dropdown akun) untuk membuka daftar notifikasi. Setiap notifikasi yang memiliki tautan dapat diklik untuk langsung melompat ke halaman terkait.
+\end{itemize}
+
+\section{Pusat Pengaduan (\texttt{\#/pengaduan})}
+Pengguna (Pembeli maupun Penjual) dapat melaporkan kendala transaksi, indikasi penipuan, barang tidak sesuai, atau masalah akun:
+\begin{enumerate}
+  \item Pilih \textbf{Jenis pengaduan} (\textit{Transaksi}, \textit{Penipuan}, \textit{Barang tidak sesuai}, \textit{Akun}, atau \textit{Lainnya}).
+  \item Pilih pesanan terkait secara opsional dari dropdown daftar transaksi Anda.
+  \item Tuliskan \textbf{Kronologi} kejadian (minimal 10 karakter) dan unggah lampiran bukti tangkapan layar/foto jika ada (PNG/JPG/WebP, maks. 5 MB).
+  \item Klik \textbf{Kirim pengaduan}. Tiket mendapatkan nomor unik (misal \texttt{\#TKT-...}) dan tampil di bagian \textbf{Tiket saya} lengkap dengan status (\textit{Menunggu}, \textit{Diproses}, \textit{Selesai}, atau \textit{Ditolak}) serta balasan dari Admin.
+\end{enumerate}
+
+\section{Panel Moderasi Admin (\texttt{\#/admin})}
+Halaman ini hanya dapat dibuka oleh pengguna dengan hak akses administrator (\texttt{isAdmin = true}). Menu \textbf{Panel Admin} otomatis muncul di dropdown profil akun admin:
+\begin{itemize}
+  \item \textbf{Statistik Keseluruhan:} Total mahasiswa terdaftar, listing aktif, laporan iklan terbuka, dan tiket pengaduan terbuka.
+  \item \textbf{Tab Laporan Iklan:} Meninjau laporan masuk beserta alasan, nama pelapor, dan link pratinjau iklan. Admin dapat memilih \textbf{Turunkan Iklan} (menghapus iklan dari katalog secara lunak dan membatalkan COD tertunda) atau \textbf{Tolak Laporan}, disertai catatan moderasi opsional.
+  \item \textbf{Tab Tiket Pengaduan:} Melihat kronologi lengkap beserta lampiran bukti dari pelapor, lalu klik \textbf{Balas \& Tindaklanjuti} untuk mengubah status tiket dan mengirimkan tanggapan resmi ke pelapor.
+\end{itemize}
+
+% =====================================================================
+% BAB 7: INSTALASI LOKAL, DEPLOYMENT RENDER, DAN TROUBLESHOOTING
+% =====================================================================
+\chapter{Instalasi Lokal, Deployment, dan Pemecahan Masalah}
+
+\section{Menjalankan di Komputer Lokal (Developer)}
+Prasyarat: \textbf{Node.js versi 22.5.0 atau lebih baru} (direkomendasikan \texttt{22.14.0} sesuai \texttt{.node-version}).
+
+\begin{lstlisting}[language=bash]
+# 1. Masuk ke folder proyek dan pasang dependensi
+npm install
+
+# 2. Salin konfigurasi contoh
+cp .env.example .env
+
+# 3. Bangun frontend React dengan Vite ke folder dist/
+npm run build
+
+# 4. Jalankan server penuh (API + SQLite + Frontend) pada port 5173
+npm start
+\end{lstlisting}
+
+Buka \url{http://localhost:5173} di browser. Untuk menjalankan pengujian otomatis lengkap di 6 suite (27 kasus uji), jalankan:
+\begin{lstlisting}[language=bash]
+npm test
+\end{lstlisting}
+
+\section{Konfigurasi Produksi Render.com \& OTP Gmail}
+Konfigurasi deployment otomatis telah disiapkan pada berkas \texttt{render.yaml}:
+\begin{itemize}
+  \item \textbf{Build Command:} \texttt{npm install --include=dev \&\& npm run build} (memastikan Vite tersedia saat proses build di Render).
+  \item \textbf{Start Command:} \texttt{npm start} dengan \textit{Health Check Path} pada \texttt{/api/health}.
+  \item \textbf{Konfigurasi Pengiriman OTP HTTPS:} Di lingkungan server cloud yang membatasi koneksi port SMTP keluar (25, 465, 587), pengiriman email OTP menggunakan skrip \texttt{docs/google-apps-script-otp.gs} via HTTPS dengan mengisi variabel environment \texttt{GAS\_MAIL\_WEBHOOK\_URL}, \texttt{GAS\_MAIL\_SECRET}, serta mengatur \texttt{ALLOW\_DEV\_OTP=false}.
+  \item \textbf{Penyimpanan Persisten (\textit{Persistent Disk}):} Untuk menjaga persistensi berkas database SQLite dan foto unggahan lintas siklus deploy, konfigurasi \textit{Persistent Disk} (\texttt{/var/data}) pada \texttt{render.yaml} dapat diaktifkan dengan \texttt{DB\_PATH=/var/data/prelove.db} dan \texttt{UPLOADS\_DIR=/var/data/uploads}.
+\end{itemize}
+
+\section{Pemecahan Masalah (FAQ)}
+\begin{longtable}{@{}p{4.6cm}p{9.2cm}@{}}
+  \toprule
+  \textbf{Kendala} & \textbf{Penyebab dan Solusi} \\
+  \midrule
+  \endhead
+  Halaman web memerlukan waktu beberapa detik saat pertama kali dibuka & Server cloud sedang melakukan proses inisialisasi awal (\textit{cold start}) setelah periode tidak aktif. Tunggu 20--40 detik lalu muat ulang halaman. \\
+  \midrule
+  Email ditolak saat mendaftar & Sistem hanya mengizinkan domain resmi \texttt{@telkomuniversity.ac.id} atau \texttt{@student.telkomuniversity.ac.id}. \\
+  \midrule
+  Kode OTP belum masuk ke inbox & Periksa folder \textbf{Spam/Promosi}. Tunggu hitung mundur 30 detik lalu klik \textbf{Kirim ulang kode}. \\
+  \midrule
+  Tidak bisa mengajukan COD saat berada di mode Penjual & Klik \textbf{Ajukan COD} lalu tekan tombol \textbf{Beralih \& Ajukan COD} pada modal konfirmasi yang muncul, atau ganti peran secara manual melalui menu profil di kanan atas. \\
+  \midrule
+  Filter harga katalog menampilkan pesan ``Rentang harga terbalik'' & Angka pada kolom \textit{Min} lebih besar daripada kolom \textit{Maks}. Klik tombol \textbf{Tukar Min $\leftrightarrow$ Maks} untuk memperbaikinya otomatis. \\
+  \midrule
+  Gagal menayangkan barang baru saat jualan & Pastikan minimal 1 foto asli diunggah, seluruh kolom bertanda bintang (\texttt{*}) terisi, kontak WhatsApp aktif minimal 8 digit, serta kotak centang kejujuran kondisi telah dicentang. \\
+  \midrule
+  Unggahan foto gagal saat membuat listing atau mengirim tiket pengaduan & Pastikan format berkas adalah gambar asli JPG, PNG, atau WebP dengan ukuran maksimal 5 MB per file (sistem menolak berkas non-gambar yang hanya diganti ekstensinya). \\
+  \bottomrule
+  \caption{Daftar Tanya Jawab dan Pemecahan Masalah Umum}
+\end{longtable}
+
+\end{document}

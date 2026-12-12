@@ -1,5 +1,5 @@
 /**
- * Google Apps Script — Pengirim Email OTP Gratis via Gmail (HTTPS Webhook)
+ * Google Apps Script — Pengirim Email OTP via Gmail (HTTPS Webhook)
  *
  * Cara pakai (sekitar 2 menit):
  * 1. Buka https://script.google.com -> klik "New project"
