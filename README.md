@@ -47,14 +47,16 @@ Marketplace barang preloved khusus mahasiswa Telkom University. Versi ini adalah
 
 ---
 
-## Deploy ke Render.com
+## Deployment Produksi (VPS Ubuntu + Nginx)
 
-Proyek ini menyertakan `render.yaml` siap pakai (1 service Web Node.js dengan `buildCommand: npm install --include=dev && npm run build` serta opsi Persistent Disk untuk `DB_PATH` dan `UPLOADS_DIR`, plus variabel rahasia `JWT_SECRET` ter-generate otomatis).
+Aplikasi live aktif di **https://prelovecampus.kijul.tech** pada VPS Ubuntu 24.04 LTS (region Southeast Asia) di balik reverse proxy **Nginx** (HTTPS). Database SQLite (`./data/prelove.db`) dan unggahan foto (`./uploads/`) tersimpan persisten di disk server.
+
+*(Opsional: repositori ini juga tetap menyertakan `render.yaml` bila ingin men-deploy ke platform PaaS lain).*
 
 ### Mengaktifkan Pengiriman OTP Asli ke Email Kampus (HTTPS)
-Lingkungan server cloud modern umumnya membatasi koneksi port SMTP keluar (`25`, `465`, `587`). Agar kode OTP tetap masuk ke kotak masuk email kampus secara andal melalui HTTPS (`port 443`):
+Untuk pengiriman email OTP yang cepat dan andal melalui HTTPS (`port 443`) tanpa bergantung pada port SMTP (`25`, `465`, `587`):
 1. Buka [docs/google-apps-script-otp.gs](docs/google-apps-script-otp.gs) dan deploy ke `script.google.com` sebagai Web App (`Execute as: Me`, `Who has access: Anyone`).
-2. Tambahkan Environment Variables di Dashboard Render:
+2. Tambahkan Environment Variables di `.env` server:
    - `GAS_MAIL_WEBHOOK_URL` = URL Web App `/exec`
    - `GAS_MAIL_SECRET` = `SECRET_TOKEN` yang kamu pasang di skrip
    - `ALLOW_DEV_OTP` = `false` (agar OTP hanya dikirim ke email, tidak tampil di UI web)

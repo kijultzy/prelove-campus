@@ -130,7 +130,8 @@
     \textbf{Atribut} & \textbf{Keterangan} \\
     \midrule
     Nama Aplikasi & Prelove Campus (Full-Stack End-to-End Edition) \\
-    Alamat Live (Render) & \url{https://prelove-campus.onrender.com} \\
+    Alamat Live & \url{https://prelovecampus.kijul.tech} \\
+    Infrastruktur Server & Azure VPS (Ubuntu 24.04 LTS, Southeast Asia, Nginx) \\
     Repositori GitHub & \url{https://github.com/kijultzy/prelove-campus} \\
     Domain Email Terdaftar & \texttt{@telkomuniversity.ac.id} / \texttt{@student.telkomuniversity.ac.id} \\
     Versi Aplikasi & v1.0.0 (React 19 + Vite + Express + SQLite) \\
@@ -318,11 +319,11 @@ Database otomatis diinisialisasi (\texttt{server/db.js}) dan diisi data awal con
 \section{Cara Mengakses Website}
 Aplikasi dapat dibuka langsung melalui peramban web desktop maupun ponsel cerdas di:
 \begin{center}
-  \textbf{\url{https://prelove-campus.onrender.com}}
+  \textbf{\url{https://prelovecampus.kijul.tech}}
 \end{center}
 
-\begin{infobox}[Informasi Akses Server Cloud]
-Aplikasi berjalan menggunakan layanan cloud Render dengan protokol HTTPS terenkripsi secara otomatis. Apabila aplikasi belum diakses dalam kurun waktu tertentu dan server melakukan \textit{cold start}, halaman akan termuat penuh setelah jeda inisialisasi singkat sekitar 20--40 detik.
+\begin{infobox}[Informasi Infrastruktur Server]
+Aplikasi berjalan secara penuh 24/7 di VPS Ubuntu 24.04 LTS (region Southeast Asia) di balik reverse proxy \textbf{Nginx} dengan sertifikat SSL HTTPS otomatis. Seluruh data SQLite (\texttt{data/prelove.db}) serta berkas foto produk dan bukti tiket (\texttt{uploads/}) tersimpan secara persisten langsung di penyimpanan VPS.
 \end{infobox}
 
 \section{Peta Navigasi dan Daftar Rute Halaman}
@@ -618,13 +619,13 @@ Buka \url{http://localhost:5173} di browser. Untuk menjalankan pengujian otomati
 npm test
 \end{lstlisting}
 
-\section{Konfigurasi Produksi Render.com \& OTP Gmail}
-Konfigurasi deployment otomatis telah disiapkan pada berkas \texttt{render.yaml}:
+\section{Konfigurasi Produksi VPS (Ubuntu + Nginx) \& OTP Gmail}
+Pada server produksi (\url{https://prelovecampus.kijul.tech}), aplikasi berjalan dengan spesifikasi berikut:
 \begin{itemize}
-  \item \textbf{Build Command:} \texttt{npm install --include=dev \&\& npm run build} (memastikan Vite tersedia saat proses build di Render).
-  \item \textbf{Start Command:} \texttt{npm start} dengan \textit{Health Check Path} pada \texttt{/api/health}.
-  \item \textbf{Konfigurasi Pengiriman OTP HTTPS:} Di lingkungan server cloud yang membatasi koneksi port SMTP keluar (25, 465, 587), pengiriman email OTP menggunakan skrip \texttt{docs/google-apps-script-otp.gs} via HTTPS dengan mengisi variabel environment \texttt{GAS\_MAIL\_WEBHOOK\_URL}, \texttt{GAS\_MAIL\_SECRET}, serta mengatur \texttt{ALLOW\_DEV\_OTP=false}.
-  \item \textbf{Penyimpanan Persisten (\textit{Persistent Disk}):} Untuk menjaga persistensi berkas database SQLite dan foto unggahan lintas siklus deploy, konfigurasi \textit{Persistent Disk} (\texttt{/var/data}) pada \texttt{render.yaml} dapat diaktifkan dengan \texttt{DB\_PATH=/var/data/prelove.db} dan \texttt{UPLOADS\_DIR=/var/data/uploads}.
+  \item \textbf{Build \& Runtime:} Frontend React di-build menggunakan \texttt{npm run build} ke folder \texttt{dist/}, lalu dilayani oleh Express pada Node.js \texttt{22.14.0} (\texttt{npm start}) sebagai layanan latar belakang yang selalu aktif.
+  \item \textbf{Reverse Proxy HTTPS:} \textbf{Nginx} meneruskan trafik HTTPS (\texttt{port 443}) dari domain \texttt{prelovecampus.kijul.tech} ke server lokal Express, lengkap dengan header keamanan dan \textit{Health Check} pada \texttt{/api/health}.
+  \item \textbf{Pengiriman OTP Gmail via HTTPS:} Pengiriman email OTP menggunakan integrasi \texttt{docs/google-apps-script-otp.gs} melalui HTTPS dengan mengisi variabel environment \texttt{GAS\_MAIL\_WEBHOOK\_URL}, \texttt{GAS\_MAIL\_SECRET}, serta mengatur \texttt{ALLOW\_DEV\_OTP=false}.
+  \item \textbf{Penyimpanan Persisten:} Berkas database SQLite (\texttt{DB\_PATH}) dan unggahan foto (\texttt{UPLOADS\_DIR}) tersimpan langsung pada disk lokal VPS Ubuntu sehingga aman dan persisten lintas restart. (Berkas \texttt{render.yaml} juga tetap tersedia sebagai opsi blueprint cloud alternatif).
 \end{itemize}
 
 \section{Pemecahan Masalah (FAQ)}
@@ -633,7 +634,7 @@ Konfigurasi deployment otomatis telah disiapkan pada berkas \texttt{render.yaml}
   \textbf{Kendala} & \textbf{Penyebab dan Solusi} \\
   \midrule
   \endhead
-  Halaman web memerlukan waktu beberapa detik saat pertama kali dibuka & Server cloud sedang melakukan proses inisialisasi awal (\textit{cold start}) setelah periode tidak aktif. Tunggu 20--40 detik lalu muat ulang halaman. \\
+  Halaman web gagal dimuat atau koneksi melambat & Periksa koneksi internet Anda dan pastikan alamat dibuka menggunakan protokol HTTPS (\url{https://prelovecampus.kijul.tech}). \\
   \midrule
   Email ditolak saat mendaftar & Sistem hanya mengizinkan domain resmi \texttt{@telkomuniversity.ac.id} atau \texttt{@student.telkomuniversity.ac.id}. \\
   \midrule
